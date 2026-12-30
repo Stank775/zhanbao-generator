@@ -91,6 +91,9 @@ private:
     void resetSelectedLogo();
     void clearSelectedCrop();
     void resetAllPhotos();
+    void onManualLineupIdsChanged();
+    void importLineupIdsFromXlsx();
+    void clearManualLineupIds();
 
     // ---------- 文件 / 输出 ----------
     void browseFile(QLineEdit* edit, const QString& title, const QString& filter);
@@ -212,6 +215,8 @@ private:
     QCheckBox* m_chkLpAutoCenter = nullptr;
     QCheckBox* m_chkLpAutoLogo = nullptr;
     QCheckBox* m_chkLpCustomMeta = nullptr;
+    QCheckBox* m_chkLpUseManualIds = nullptr;
+    QVector<QLineEdit*> m_edLpIds;
     QLineEdit* m_edLpMeta1 = nullptr;
     QLineEdit* m_edLpMeta2 = nullptr;
     QSpinBox* m_spLpX = nullptr;

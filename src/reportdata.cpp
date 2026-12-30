@@ -496,13 +496,15 @@ QVector<LineupRow> parseLineupXlsx(const QString& xlsxPath, const QString& dateT
     QString target = dateKey(dateText);
     QString currentDate;
     QVector<LineupRow> rows;
+    QVector<LineupRow> allRows;
+    QSet<QString> dates;
     for (int r = headerRow + 1; r <= ws.maxRow; ++r)
     {
         const QString dcell = ws.get(r, colDate).trimmed();
         if (!dcell.isEmpty()) { currentDate = dateKey(dcell); if (target.isEmpty() && !currentDate.isEmpty()) target = currentDate; }
         QString id = colId > 0 ? ws.get(r, colId).trimmed() : QString();
         QString name = colName > 0 ? ws.get(r, colName).trimmed() : QString();
-        if ((id.isEmpty() && name.isEmpty()) || currentDate.isEmpty() || currentDate != target) continue;
+        if ((id.isEmpty() && name.isEmpty()) || currentDate.isEmpty()) continue;
         id.remove(QChar(0xFE0F)); id.remove(QChar(0xFE0E)); id.remove(QChar(0x200B));
         name.remove(QChar(0xFE0F)); name.remove(QChar(0xFE0E)); name.remove(QChar(0x200B));
         LineupRow row;
@@ -510,9 +512,17 @@ QVector<LineupRow> parseLineupXlsx(const QString& xlsxPath, const QString& dateT
         row.name = name;
         row.order = colOrder > 0 ? ws.get(r, colOrder).trimmed().toInt() : 0;
         row.faction = colFaction > 0 ? ws.get(r, colFaction).trimmed() : QString();
-        rows.append(row);
-        if (foundDate) *foundDate = true;
+        allRows.append(row);
+        dates.insert(currentDate);
+        if (currentDate == target)
+        {
+            rows.append(row);
+            if (foundDate) *foundDate = true;
+        }
     }
+    // 导入表只有一天名单时，即使日期与「内容」页不同也以导入表为准；
+    // 多日期表仍优先匹配当前日期，匹配不到才由调用方回退到当日积分表。
+    if (rows.isEmpty() && dates.size() == 1) rows = allRows;
     bool allOrder = !rows.isEmpty();
     for (const LineupRow& r : rows) if (r.order <= 0) { allOrder = false; break; }
     if (allOrder)

@@ -935,6 +935,46 @@ QWidget* MainWindow::buildLineupPage()
         });
     }
     v->addWidget(cMeta);
+
+    // ---------- 出战表选手ID（手动输入，与表格名单分别保存） ----------
+    CardWidget* cIds = new CardWidget(QStringLiteral("出战表选手ID（手动输入）"), page);
+    {
+        m_chkLpUseManualIds = new QCheckBox(QStringLiteral("使用手动输入的选手ID（取消勾选则使用出战表.xlsx名单；两组独立保存）"));
+        cIds->body->addWidget(m_chkLpUseManualIds);
+        QGridLayout* grid = new QGridLayout();
+        grid->setHorizontalSpacing(8);
+        grid->setVerticalSpacing(6);
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(3, 1);
+        grid->setColumnStretch(5, 1);
+        m_edLpIds.clear();
+        for (int i = 0; i < Lineup::kSlots; ++i)
+        {
+            QLabel* l = makeLabel(QString::number(i + 1));
+            l->setFixedWidth(18);
+            QLineEdit* ed = makeEdit();
+            ed->setPlaceholderText(QStringLiteral("选手ID"));
+            ed->setMinimumWidth(120);
+            m_edLpIds.append(ed);
+            const int r = i / 3, c = (i % 3) * 2;
+            grid->addWidget(l, r, c);
+            grid->addWidget(ed, r, c + 1);
+        }
+        cIds->body->addLayout(grid);
+        QHBoxLayout* hb = row();
+        QPushButton* btnImport = makeBtn(QStringLiteral("从出战表.xlsx带入"));
+        QPushButton* btnClear = makeBtn(QStringLiteral("清空手动ID"));
+        hb->addWidget(btnImport);
+        hb->addWidget(btnClear);
+        hb->addStretch(1);
+        cIds->body->addLayout(hb);
+        cIds->body->addWidget(makeMuted(QStringLiteral(
+            "手动输入任意一个选手ID会自动切换到手动来源；照片按选手ID自动匹配（选手ID-彩.png），门派按选手ID/姓名在选手名单.xlsx中匹配并加载Logo。空槽位留空。"
+            "「从出战表.xlsx带入」只把表格名单复制到这些输入框，不删除表格；取消勾选即可切回表格名单。")));
+        connect(btnImport, &QPushButton::clicked, this, [this]() { importLineupIdsFromXlsx(); });
+        connect(btnClear, &QPushButton::clicked, this, [this]() { clearManualLineupIds(); });
+    }
+    v->addWidget(cIds);
     {
         QHBoxLayout* hb = row();
         m_cbLpBase = new QComboBox();
@@ -1036,9 +1076,9 @@ QWidget* MainWindow::buildLineupPage()
         connect(btnOpen, &QPushButton::clicked, this, [this]() { openLineupOutDir(); });
     }
     v->addWidget(makeMuted(QStringLiteral(
-        "出战名单优先读取出战表.xlsx 中与「内容」页日期相同的行（序号 1–12）；表格不存在/没有该日期时回退到当日积分表选手顺序。"
-        "选手照片按表格「选手ID」匹配（照片文件名 = 选手ID + 照片后缀 + 图片扩展名，默认如 633-彩.png）；选手ID/姓名都匹配不到时回退按选手名。\n"
-        "门派与 logo 优先用表格「门派」列，否则用选手名单.xlsx。底图、选手照片索引目录、照片后缀、输出目录与出战表.xlsx 路径统一在顶部「路径设置」中修改。")));
+        "出战名单优先读取出战表.xlsx 中与「内容」页日期相同的行（序号 1–12）；若导入表只有一天名单，则即使日期与「内容」页不同也直接使用该表；表格不存在或多日期均匹配不到时才回退到当日积分表选手顺序。\n"
+        "选手照片优先按表格「选手ID」匹配（照片文件名 = 选手ID + 照片后缀 + 图片扩展名，如 633-彩.png）；找不到时按表格姓名/选手名单中的姓名回退。\n"
+        "门派由程序按选手ID/姓名在选手名单.xlsx 中匹配，再加载门派 Logo；表格「门派」列仅在选手名单中找不到该选手时兜底。底图、照片索引目录、后缀、输出目录与出战表.xlsx 路径统一在顶部「路径设置」中修改。")));
     v->addStretch(1);
     return page;
 }
@@ -1200,6 +1240,9 @@ void MainWindow::loadLineupUi()
     m_chkLpCustomMeta->setChecked(m_cfg.lineup.custom_meta);
     m_edLpMeta1->setText(m_cfg.lineup.custom_meta ? m_cfg.lineup.meta1 : QString());
     m_edLpMeta2->setText(m_cfg.lineup.custom_meta ? m_cfg.lineup.meta2 : QString());
+    m_chkLpUseManualIds->setChecked(m_cfg.lineup.use_manual_ids);
+    for (int i = 0; i < m_edLpIds.size() && i < Lineup::kSlots; ++i)
+        m_edLpIds.at(i)->setText(m_cfg.lineup.manual_ids.value(i));
     m_chkLpCropMode->setChecked(false);
     m_suppressLineup = false;
     m_preview->setLineupCropMode(false);
@@ -1476,6 +1519,20 @@ void MainWindow::attachEvents()
         };
         bindMetaEdit(m_edLpMeta1, &m_cfg.lineup.meta1);
         bindMetaEdit(m_edLpMeta2, &m_cfg.lineup.meta2);
+
+        connect(m_chkLpUseManualIds, &QCheckBox::toggled, this, [this](bool on) {
+            if (m_loading || m_suppressLineup) return;
+            m_cfg.lineup.use_manual_ids = on;
+            if (m_rbLineup->isChecked()) schedulePreviewForce();
+            scheduleSave();
+        });
+        for (QLineEdit* ed : m_edLpIds)
+        {
+            connect(ed, &QLineEdit::textChanged, this, [this](const QString&) {
+                if (m_loading || m_suppressLineup) return;
+                onManualLineupIdsChanged();
+            });
+        }
 
         connect(m_cbLpBase, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
             if (m_loading || m_suppressLineup) return;
@@ -2020,10 +2077,28 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     logos.clear();
     warnings.clear();
     QStringList names, tableFactions, tableIds, tableNames;
-    bool usedTable = false;
+    bool usedTable = false, usedManual = false;
     QString dateText = m_cfg.meta.date.trimmed();
     if (dateText.isEmpty() && !m_cfg.files.daily.isEmpty()) dateText = fileDateTag(m_cfg.files.daily);
-    if (!m_cfg.lineup.lineup_xlsx.trimmed().isEmpty() && QFile::exists(m_cfg.lineup.lineup_xlsx))
+    if (m_cfg.lineup.use_manual_ids)
+    {
+        usedManual = true;
+        int manualCount = 0;
+        for (int i = 0; i < Lineup::kSlots; ++i)
+        {
+            const QString id = m_cfg.lineup.manual_ids.value(i).trimmed();
+            if (!id.isEmpty()) ++manualCount;
+            tableIds << id;
+            tableNames << QString();
+            tableFactions << QString();
+            names << id;
+        }
+        if (manualCount == 0)
+            warnings << QStringLiteral("手动输入的选手ID为空；请在「出战表」页填写选手ID，或取消「使用手动输入的选手ID」切回表格名单");
+        else if (manualCount < Lineup::kSlots)
+            warnings << QStringLiteral("手动输入目前有 %1 位选手ID，其余槽位为空").arg(manualCount);
+    }
+    else if (!m_cfg.lineup.lineup_xlsx.trimmed().isEmpty() && QFile::exists(m_cfg.lineup.lineup_xlsx))
     {
         try
         {
@@ -2032,6 +2107,8 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
             if (!rows.isEmpty())
             {
                 usedTable = true;
+                if (!foundDate)
+                    warnings << QStringLiteral("出战表.xlsx 未找到「%1」的行，已直接使用导入表内唯一日期的选手名单").arg(dateText);
                 for (const LineupRow& r : rows)
                 {
                     tableIds << r.id;
@@ -2056,7 +2133,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     {
         warnings << QStringLiteral("未找到出战表.xlsx，已改用当日积分表选手顺序");
     }
-    if (!usedTable)
+    if (!usedTable && !usedManual)
     {
         if (m_cfg.files.daily.isEmpty() || !QFile::exists(m_cfg.files.daily))
             throw ZbError(QStringLiteral("找不到当日积分表（出战表需要其中的参战选手）：") + m_cfg.files.daily);
@@ -2066,7 +2143,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     }
     if (names.size() > Lineup::kSlots)
     {
-        warnings << (usedTable ? QStringLiteral("出战表.xlsx 该日期有 %1 人，出战表只取前 %2 位")
+        warnings << (usedTable ? QStringLiteral("出战表.xlsx 名单有 %1 人，出战表只取前 %2 位")
                                : QStringLiteral("当日积分表选手有 %1 人，出战表只取前 %2 位")).arg(names.size()).arg(Lineup::kSlots);
         names = names.mid(0, Lineup::kSlots);
         if (!tableFactions.isEmpty()) tableFactions = tableFactions.mid(0, Lineup::kSlots);
@@ -2075,7 +2152,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     }
     else if (names.size() < Lineup::kSlots)
     {
-        warnings << (usedTable ? QStringLiteral("出战表.xlsx 该日期只有 %1 位选手（底图有 %2 个位置）")
+        warnings << (usedTable ? QStringLiteral("出战表.xlsx 名单只有 %1 位选手（底图有 %2 个位置）")
                                : QStringLiteral("当日积分表选手只有 %1 人（底图有 %2 个位置）")).arg(names.size()).arg(Lineup::kSlots);
     }
 
@@ -2106,6 +2183,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
         const QString tableId = tableIds.value(i).trimmed();
         const QString tableName = tableNames.value(i).trimmed();
         const QString tableFaction = tableFactions.value(i).trimmed();
+        const bool emptySlot = tableId.isEmpty() && tableName.isEmpty() && names.at(i).trimmed().isEmpty();
         const RosterEntry* re = nullptr;
         if (!tableId.isEmpty())
         {
@@ -2130,24 +2208,21 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
         ph.name = !tableName.isEmpty() ? tableName
             : (!tableId.isEmpty() ? (re ? re->name : tableId) : names.at(i).trimmed());
         ph.key = ReportData::norm(ph.name);
-        if (!re && tableFaction.isEmpty()) missingRoster << ph.name;
+        if (!re && !emptySlot) missingRoster << ph.name;
 
-        // 照片：表格提供选手ID时严格按 ID 匹配（照片文件名 = 选手ID + 后缀）；否则按选手名匹配
+        // 照片：优先按选手ID匹配（照片文件名 = 选手ID + 后缀）；找不到时按表格姓名/名单规范名回退，
+        // 兼容名单里的数字ID与照片文件名（如 7020 → 冰冰-彩.png）不一致的情况。
         QString photoPath;
-        if (!tableId.isEmpty())
+        QStringList photoKeys;
+        if (!tableId.isEmpty()) photoKeys << tableId;
+        if (!tableName.isEmpty()) photoKeys << tableName;
+        if (re && !re->name.isEmpty()) photoKeys << re->name;
+        if (tableId.isEmpty()) photoKeys << ph.name;
+        for (const QString& pk : photoKeys)
         {
-            auto pit = photoIndex.constFind(ReportData::norm(tableId));
-            if (pit != photoIndex.constEnd()) photoPath = pit.value();
-        }
-        else
-        {
-            auto pit = photoIndex.constFind(ph.key);
-            if (pit != photoIndex.constEnd()) photoPath = pit.value();
-            else if (re)
-            {
-                auto pit2 = photoIndex.constFind(ReportData::norm(re->name));
-                if (pit2 != photoIndex.constEnd()) photoPath = pit2.value();
-            }
+            if (pk.trimmed().isEmpty()) continue;
+            auto pit = photoIndex.constFind(ReportData::norm(pk));
+            if (pit != photoIndex.constEnd()) { photoPath = pit.value(); break; }
         }
         if (!photoPath.isEmpty())
         {
@@ -2158,7 +2233,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
                 ph.image = img.convertToFormat(QImage::Format_ARGB32);
             }
         }
-        if (ph.image.isNull()) missingPhoto << (tableId.isEmpty() ? ph.name : tableId);
+        if (ph.image.isNull() && !emptySlot) missingPhoto << (tableId.isEmpty() ? ph.name : tableId);
         if (!ph.image.isNull())
         {
             Lineup::opaqueBounds(ph.image, ph.opaqueTop, ph.opaqueBottom);
@@ -2180,8 +2255,9 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
                                                 ph.opaqueTop, ph.opaqueBottom);
         ph.autoScale = m_cfg.lineup.auto_face_size ? Lineup::faceAutoScale(ph.faceW) : 1.0;
 
-        // 门派 logo：名单里的门派 → 门派logo 目录
-        QString faction = !tableFaction.isEmpty() ? tableFaction : (re ? re->faction : QString());
+        // 门派 logo：以选手名单.xlsx 中按选手ID/姓名匹配到的门派为准；
+        // 表格「门派（可选）」只在选手名单中找不到该选手时作为兜底。
+        QString faction = re ? re->faction : tableFaction;
         ph.faction = faction;
         QImage logo;
         if (!faction.isEmpty())
@@ -2642,6 +2718,114 @@ void MainWindow::resetAllPhotos()
         loadLineupPhotoUi();
     }
     scheduleSave();
+}
+
+void MainWindow::onManualLineupIdsChanged()
+{
+    if (m_loading || m_suppressLineup) return;
+    QStringList ids;
+    for (int i = 0; i < Lineup::kSlots; ++i)
+        ids << m_edLpIds.value(i)->text().trimmed();
+    m_cfg.lineup.manual_ids = ids;
+    // 直接在输入框里填写ID时自动切换到手动来源；表格名单仍原样保留，可随时取消勾选切回。
+    if (!m_chkLpUseManualIds->isChecked())
+    {
+        m_suppressLineup = true;
+        m_chkLpUseManualIds->setChecked(true);
+        m_suppressLineup = false;
+    }
+    m_cfg.lineup.use_manual_ids = true;
+    if (m_rbLineup->isChecked()) schedulePreviewForce();
+    scheduleSave();
+}
+
+void MainWindow::importLineupIdsFromXlsx()
+{
+    const QString path = m_cfg.lineup.lineup_xlsx.trimmed();
+    if (path.isEmpty() || !QFile::exists(path))
+    {
+        QMessageBox::warning(this, QStringLiteral("无法带入"),
+                             QStringLiteral("找不到出战表.xlsx，请先在顶部「路径设置」中指定路径。"));
+        return;
+    }
+    bool hasAny = false;
+    for (QLineEdit* ed : m_edLpIds) if (!ed->text().trimmed().isEmpty()) { hasAny = true; break; }
+    if (hasAny && QMessageBox::question(this, QStringLiteral("带入表格名单"),
+                                        QStringLiteral("将用出战表.xlsx的名单覆盖当前 12 个手动输入框（表格文件与门派列不会修改）。继续吗？"),
+                                        QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
+    QString dateText = m_cfg.meta.date.trimmed();
+    if (dateText.isEmpty() && !m_cfg.files.daily.isEmpty()) dateText = fileDateTag(m_cfg.files.daily);
+    QVector<LineupRow> rows;
+    try
+    {
+        bool foundDate = false;
+        rows = ReportData::parseLineupXlsx(path, dateText, &foundDate);
+        if (rows.isEmpty())
+        {
+            QMessageBox::warning(this, QStringLiteral("无法带入"),
+                                 QStringLiteral("出战表.xlsx 中没有可带入的选手名单（日期 %1）。").arg(dateText));
+            return;
+        }
+    }
+    catch (const ZbError& e)
+    {
+        QMessageBox::warning(this, QStringLiteral("无法带入"), QStringLiteral("读取出战表.xlsx失败：") + e.message());
+        return;
+    }
+    catch (...)
+    {
+        QMessageBox::warning(this, QStringLiteral("无法带入"), QStringLiteral("读取出战表.xlsx失败。"));
+        return;
+    }
+    QStringList ids;
+    for (const LineupRow& r : rows)
+    {
+        if (ids.size() >= Lineup::kSlots) break;
+        const QString v = r.id.trimmed().isEmpty() ? r.name.trimmed() : r.id.trimmed();
+        if (!v.isEmpty()) ids << v;
+    }
+    if (ids.isEmpty())
+    {
+        QMessageBox::warning(this, QStringLiteral("无法带入"), QStringLiteral("出战表.xlsx 中没有可用的选手ID。"));
+        return;
+    }
+    const int importedCount = ids.size();
+    while (ids.size() < Lineup::kSlots) ids << QString();
+    m_suppressLineup = true;
+    for (int i = 0; i < Lineup::kSlots; ++i)
+        m_edLpIds.at(i)->setText(ids.at(i));
+    m_chkLpUseManualIds->setChecked(true);
+    m_suppressLineup = false;
+    m_cfg.lineup.manual_ids = ids;
+    m_cfg.lineup.use_manual_ids = true;
+    if (m_rbLineup->isChecked()) schedulePreviewForce();
+    scheduleSave();
+    setStatus(QStringLiteral("已从出战表.xlsx带入 %1 位选手ID到手动输入框，可继续修改；取消勾选可切回表格名单。").arg(importedCount));
+}
+
+void MainWindow::clearManualLineupIds()
+{
+    bool hasAny = false;
+    for (QLineEdit* ed : m_edLpIds) if (!ed->text().trimmed().isEmpty()) { hasAny = true; break; }
+    if (!hasAny)
+    {
+        setStatus(QStringLiteral("手动输入的选手ID已经为空。"));
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("清空手动ID"),
+                              QStringLiteral("确定清空 12 个手动输入的选手ID吗？出战表.xlsx名单不受影响。"),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
+    m_suppressLineup = true;
+    for (QLineEdit* ed : m_edLpIds) ed->clear();
+    m_chkLpUseManualIds->setChecked(false);
+    m_suppressLineup = false;
+    QStringList ids;
+    for (int i = 0; i < Lineup::kSlots; ++i) ids << QString();
+    m_cfg.lineup.manual_ids = ids;
+    m_cfg.lineup.use_manual_ids = false;
+    if (m_rbLineup->isChecked()) schedulePreviewForce();
+    scheduleSave();
+    setStatus(QStringLiteral("已清空手动输入的选手ID，并切换为使用出战表.xlsx名单。"));
 }
 
 void MainWindow::openLineupOutDir()

@@ -1,6 +1,7 @@
 #include "config.h"
 #include "renderer.h"
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QFile>
@@ -302,6 +303,19 @@ Config load(const QString& path, const QString& appDir)
         c.lineup.auto_center_person = jbool(lo, "auto_center_person", true);
         c.lineup.auto_logo_size = jbool(lo, "auto_logo_size", true);
         c.lineup.lineup_xlsx = jstr(lo, "lineup_xlsx", "");
+        c.lineup.use_manual_ids = jbool(lo, "use_manual_ids", false);
+        if (lo.value("manual_ids").isArray())
+        {
+            const QJsonArray arr = lo.value("manual_ids").toArray();
+            for (const QJsonValue& v : arr)
+            {
+                if (v.isString()) c.lineup.manual_ids << v.toString();
+                else if (v.isDouble()) c.lineup.manual_ids << QString::number(v.toDouble(), 'f', 0);
+                else c.lineup.manual_ids << QString();
+            }
+            while (c.lineup.manual_ids.size() < 12) c.lineup.manual_ids << QString();
+            if (c.lineup.manual_ids.size() > 12) c.lineup.manual_ids = c.lineup.manual_ids.mid(0, 12);
+        }
         c.lineup.custom_meta = jbool(lo, "custom_meta", false);
         c.lineup.meta1 = jstr(lo, "meta1", "");
         c.lineup.meta2 = jstr(lo, "meta2", "");
@@ -420,6 +434,10 @@ bool save(const Config& c, const QString& path)
         o.insert("auto_center_person", c.lineup.auto_center_person);
         o.insert("auto_logo_size", c.lineup.auto_logo_size);
         o.insert("lineup_xlsx", c.lineup.lineup_xlsx);
+        o.insert("use_manual_ids", c.lineup.use_manual_ids);
+        QJsonArray manualIds;
+        for (int i = 0; i < 12; ++i) manualIds.append(c.lineup.manual_ids.value(i));
+        o.insert("manual_ids", manualIds);
         o.insert("custom_meta", c.lineup.custom_meta);
         o.insert("meta1", c.lineup.meta1);
         o.insert("meta2", c.lineup.meta2);

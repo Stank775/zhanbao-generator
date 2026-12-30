@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include <QStringList>
 #include <QMap>
 
 // 与旧版（C#/Python）config.json 字段完全同名，保证旧配置可直接沿用；
@@ -112,6 +113,8 @@ struct LineupCfg
     bool auto_center_person = true;          // 人物可见内容水平居中到 ID 名条
     bool auto_logo_size = true;              // 门派 logo 自动统一可见面积并避让人脸
     QString lineup_xlsx;                     // 出战名单表（出战表.xlsx），按出战日期读取选手
+    bool use_manual_ids = false;             // true=使用手动输入的12个选手ID；false=读取上表
+    QStringList manual_ids;                  // 12个槽位的手动选手ID（空字符串表示空位），与表格名单分别保存
     bool custom_meta = false;                // 出战表木牌内容独立于「内容」页
     QString meta1, meta2;                    // 独立的出战表木牌两行文字
     QMap<QString, LineupPhotoCfg> photos;    // key = 归一化选手名
