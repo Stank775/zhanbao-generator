@@ -663,26 +663,10 @@ QImage renderFaction(const QString& basePath, const QVector<FactionGroup>& group
     return bmp;
 }
 
-QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool drawMeta,
-                    const QMap<QString, StyleCfg>& stylesIn, bool includePhotos)
+namespace
 {
-    const QMap<QString, StyleCfg> styles = mergeStyles(stylesIn);
-    const QImage src = loadBitmap(basePath);
-    if (src.width() != 1080 || src.height() != 2191)
-        throw ZbError(QStringLiteral("出战表底图尺寸应为 1080×2191（当前 %1×%2）").arg(src.width()).arg(src.height()));
-    QImage bmp(src.size(), QImage::Format_ARGB32_Premultiplied);
-    bmp.fill(Qt::transparent);
-    QPainter p(&bmp);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    p.setRenderHint(QPainter::TextAntialiasing, true);
-    p.drawImage(0, 0, src);
-    if (drawMeta)
-    {
-        QPointF c1 = Lineup::metaCenter(1), c2 = Lineup::metaCenter(2);
-        TextDraw::draw(p, data.line1, styles[K_LINEUP_META1], c1.x(), c1.y(), QStringLiteral("mm"), 800.0, 1.0);
-        TextDraw::draw(p, data.line2, styles[K_LINEUP_META2], c2.x(), c2.y(), QStringLiteral("mm"), 820.0, 1.0);
-    }
+void drawLineupFront(QPainter& p, const LineupRenderData& data, const QMap<QString, StyleCfg>& styles)
+{
     const int n = qMin(data.photos.size(), Lineup::kSlots);
     for (int i = 0; i < n; ++i)
     {
@@ -700,8 +684,50 @@ QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool 
         QPointF c = Lineup::labelCenter(i);
         TextDraw::draw(p, ph.name, styles[K_LINEUP_NAME], c.x(), c.y(), QStringLiteral("mm"), 210.0, 1.0);
     }
+}
+} // namespace
+
+QImage renderLineupFront(const LineupRenderData& data, const QMap<QString, StyleCfg>& stylesIn)
+{
+    const QMap<QString, StyleCfg> styles = mergeStyles(stylesIn);
+    QImage bmp(1080, 2191, QImage::Format_ARGB32_Premultiplied);
+    bmp.fill(Qt::transparent);
+    QPainter p(&bmp);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    drawLineupFront(p, data, styles);
+    p.end();
+    return bmp;
+}
+
+QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool drawMeta,
+                    const QMap<QString, StyleCfg>& stylesIn, bool includePhotos, bool includeFront)
+{
+    const QMap<QString, StyleCfg> styles = mergeStyles(stylesIn);
+    const QImage src = loadBitmap(basePath);
+    if (src.width() != 1080 || src.height() != 2191)
+        throw ZbError(QStringLiteral("出战表底图尺寸应为 1080×2191（当前 %1×%2）").arg(src.width()).arg(src.height()));
+    QImage bmp(src.size(), QImage::Format_ARGB32_Premultiplied);
+    bmp.fill(Qt::transparent);
+    QPainter p(&bmp);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    p.drawImage(0, 0, src);
+    // 照片先画（各自裁剪在槽位内），标题木牌、姓名木牌、logo 与姓名都在照片上层
     if (includePhotos)
+    {
+        const int n = qMin(data.photos.size(), Lineup::kSlots);
         for (int i = 0; i < n; ++i) Lineup::drawPhoto(p, data.photos[i]);
+    }
+    if (drawMeta)
+    {
+        QPointF c1 = Lineup::metaCenter(1), c2 = Lineup::metaCenter(2);
+        TextDraw::draw(p, data.line1, styles[K_LINEUP_META1], c1.x(), c1.y(), QStringLiteral("mm"), 800.0, 1.0);
+        TextDraw::draw(p, data.line2, styles[K_LINEUP_META2], c2.x(), c2.y(), QStringLiteral("mm"), 820.0, 1.0);
+    }
+    if (includeFront) drawLineupFront(p, data, styles);
     p.end();
     return bmp;
 }

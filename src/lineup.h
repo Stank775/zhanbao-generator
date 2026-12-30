@@ -16,10 +16,22 @@ struct LineupPhoto
     QString key;           // 归一化名字，用于保存/匹配
     QString photoPath;     // 匹配到的照片文件（可能为空）
     QImage image;          // 原始照片（ARGB32，直通 alpha）
+    int slot = -1;         // 槽位 0..11
     double x = 0, y = 0;   // 显示区域左上角（1080×2191 底图像素）
     double scale = 1.0;    // 显示缩放（源图像素 → 画布像素）
     double cropX = 0, cropY = 0, cropW = 1, cropH = 1; // 源图裁切（归一化 0..1）
     bool overridden = false;
+    double faceW = 0;      // 源图人脸宽度（faces.json；0 表示未检测到/无索引）
+    double autoScale = 1.0; // 按人脸宽度计算的默认缩放
+    int opaqueTop = -1;    // 源图不透明内容首行（alpha>16）
+    int opaqueBottom = -1; // 源图不透明内容末行
+};
+
+// 人脸索引项（照片目录下 faces.json 中每个选手的 w/h/x/y，均为源图像素）
+struct LineupFace
+{
+    double x = 0, y = 0, w = 0, h = 0;
+    bool isValid() const { return w > 0 && h > 0; }
 };
 
 // 出战表渲染数据（预览背景时 photos 中只使用 name；生成时同时绘制照片）
@@ -35,12 +47,24 @@ class QPainter;
 namespace Lineup
 {
     constexpr int kSlots = 12; // 出战表底图自带的 12 个编号槽位
+    // 自动面部大小：统一到目标人脸宽度，缩放限制在 [kFaceMinScale, kFaceMaxScale]
+    constexpr double kFaceTargetWidth = 72.0;
+    constexpr double kFaceMinScale = 0.78;
+    constexpr double kFaceMaxScale = 1.50;
 
     QPointF labelCenter(int slot);                       // 编号(slot=0..11)的姓名木牌中心
-    QRectF defaultPhotoRect(int slot, const QSize& src); // 默认位置：槽位居中、底边贴近木牌上方
+    double labelBarTop(int slot);                        // 该槽位姓名木牌上边缘 y（吸附目标）
+    double cellTop(int slot);                            // 该槽位可用区域上边界（标题牌底/上一行木牌底）
+    QRectF clipRect(int slot);                           // 该槽位照片裁剪区域（不压住标题牌/木牌/相邻列）
+    QRectF defaultPhotoRect(int slot, const QSize& src, double scale = 1.0,
+                            int opaqueTop = -1, int opaqueBottom = -1);
     QSize sourceSize(const LineupPhoto& p);              // 没有图片时用 240×261 兜底
     QRectF photoRect(const LineupPhoto& p);              // 当前显示矩形（画布坐标）
     QRectF sourceRect(const LineupPhoto& p);             // 当前裁切源矩形（源图像素）
+    void opaqueBounds(const QImage& img, int& top, int& bottom); // 源图不透明内容上下边界
+    double contentBottomY(const LineupPhoto& p);         // 当前显示内容可见底边（画布坐标，吸附用）
+    double faceAutoScale(double faceW);                  // 按人脸宽度计算默认缩放
+    QHash<QString, LineupFace> loadFaces(const QString& photoDir); // 读取照片目录下 faces.json
     QPointF logoTopLeft(int slot);
     QSizeF logoSize(const QSize& logoPx);                // logo 默认缩放到约 126 宽，最高 140
     QPointF metaCenter(int line);                        // line=1/2：木牌两行文字中心

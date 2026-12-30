@@ -1053,14 +1053,18 @@ QWidget* MainWindow::buildLineupPage()
         h3->addStretch(1);
         cPhoto->body->addLayout(h3);
 
+        m_chkLpAutoFace = new QCheckBox(QStringLiteral("自动统一面部大小（未调整照片；目标脸宽 72px，范围 78%–150%）"));
+        cPhoto->body->addWidget(m_chkLpAutoFace);
         m_chkLpCropMode = new QCheckBox(QStringLiteral("裁切模式（在选中照片上拖拽选择保留区域）"));
         cPhoto->body->addWidget(m_chkLpCropMode);
         m_lblLpInfo = makeMuted(QStringLiteral("在预览中点击照片，或从上方选择要调整的选手。"), true);
         cPhoto->body->addWidget(m_lblLpInfo);
         cPhoto->body->addWidget(makeMuted(QStringLiteral(
             "选中照片后：左键拖动＝移动；鼠标滚轮＝缩放照片；Ctrl+滚轮＝缩放画布；空白处左键拖动＝平移画布。\n"
+            "拖动时自动吸附：照片内容底边↔姓名木牌上边缘、照片中心↔槽位中线（按住 Alt 临时关闭吸附）；照片分别裁剪在各自槽位内，木牌、姓名与门派 logo 位于照片上层。\n"
             "勾选「裁切模式」后，在选中的照片上拖拽框选要保留的区域即可裁切。\n"
-            "每个选手的 X、Y、缩放和裁切（crop_x/crop_y/crop_w/crop_h）都会按选手名保存到 config.json 的 lineup.photos。")));
+            "自动面部大小读取照片目录下的 faces.json（离线人脸检测索引）；没有索引或未检测到人脸时该照片回退为 100%。\n"
+            "每个选手的 X、Y、缩放和裁切（crop_x/crop_y/crop_w/crop_h）都会按选手名保存到 config.json 的 lineup.photos，手动调整优先于自动缩放。")));
     }
     v->addWidget(cPhoto);
 
@@ -1248,6 +1252,7 @@ void MainWindow::loadLineupUi()
     m_edLpOut->setText(m_cfg.lineup.output_dir);
     m_cbLpBase->setCurrentIndex(m_cfg.lineup.use_feed ? 1 : 0);
     m_chkLpMakeFeed->setChecked(m_cfg.lineup.make_feed);
+    m_chkLpAutoFace->setChecked(m_cfg.lineup.auto_face_size);
     m_chkLpCropMode->setChecked(false);
     m_suppressLineup = false;
     m_preview->setLineupCropMode(false);
@@ -1289,10 +1294,18 @@ void MainWindow::loadLineupPhotoUi()
         m_spLpY->setValue(qBound(0, int(std::lround(p.y)), 3000));
         m_spLpScale->setValue(qBound(10, int(std::lround(p.scale * 100.0)), 800));
         QRectF sr = Lineup::sourceRect(p);
-        m_lblLpInfo->setText(QStringLiteral("第 %1 位：%2  |  照片：%3  |  源图裁切：X=%4 Y=%5 宽=%6 高=%7  |  已保存调整：%8")
+        QString faceTxt;
+        if (!m_cfg.lineup.auto_face_size)
+            faceTxt = QStringLiteral("自动面部大小已关闭");
+        else if (p.faceW > 0)
+            faceTxt = QStringLiteral("人脸宽 %1px → 自动缩放 %2%").arg(qRound(p.faceW)).arg(qRound(p.autoScale * 100.0));
+        else
+            faceTxt = QStringLiteral("无面部索引（回退 100%）");
+        m_lblLpInfo->setText(QStringLiteral("第 %1 位：%2  |  照片：%3  |  源图裁切：X=%4 Y=%5 宽=%6 高=%7  |  %8  |  已保存调整：%9")
                                  .arg(m_lineupSelected + 1).arg(p.name)
                                  .arg(p.photoPath.isEmpty() ? QStringLiteral("缺失") : QFileInfo(p.photoPath).fileName())
                                  .arg(qRound(sr.x())).arg(qRound(sr.y())).arg(qRound(sr.width())).arg(qRound(sr.height()))
+                                 .arg(faceTxt)
                                  .arg(p.overridden ? QStringLiteral("是") : QStringLiteral("否（默认位置）")));
     }
     else
@@ -1484,6 +1497,12 @@ void MainWindow::attachEvents()
         connect(m_chkLpMakeFeed, &QCheckBox::toggled, this, [this](bool on) {
             if (m_loading || m_suppressLineup) return;
             m_cfg.lineup.make_feed = on;
+            scheduleSave();
+        });
+        connect(m_chkLpAutoFace, &QCheckBox::toggled, this, [this](bool on) {
+            if (m_loading || m_suppressLineup) return;
+            m_cfg.lineup.auto_face_size = on;
+            if (m_rbLineup->isChecked()) schedulePreviewForce();
             scheduleSave();
         });
         connect(m_chkLpCropMode, &QCheckBox::toggled, this, [this](bool on) {
@@ -1888,11 +1907,13 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     QHash<QString, RosterEntry> roster = getRoster();
     QHash<QString, QString> logoIndex = ReportData::buildLogoIndex(m_logoDir);
     QHash<QString, QString> photoIndex = Lineup::buildPhotoIndex(m_cfg.lineup.photo_dir, m_cfg.lineup.photo_suffix);
+    QHash<QString, LineupFace> faceIndex = Lineup::loadFaces(m_cfg.lineup.photo_dir);
 
-    QStringList missingPhoto, missingRoster, missingLogo;
+    QStringList missingPhoto, missingRoster, missingLogo, missingFace;
     for (int i = 0; i < names.size(); ++i)
     {
         LineupPhoto ph;
+        ph.slot = i;
         ph.name = names.at(i).trimmed();
         ph.key = ReportData::norm(ph.name);
 
@@ -1920,6 +1941,18 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
             }
         }
         if (ph.image.isNull()) missingPhoto << ph.name;
+        if (!ph.image.isNull())
+        {
+            Lineup::opaqueBounds(ph.image, ph.opaqueTop, ph.opaqueBottom);
+            // 人脸索引的 key 是照片文件名（去掉后缀后归一化）——用于按人脸宽度自动统一缩放
+            QString stem = QFileInfo(photoPath).completeBaseName();
+            if (!m_cfg.lineup.photo_suffix.isEmpty() && stem.endsWith(m_cfg.lineup.photo_suffix, Qt::CaseInsensitive))
+                stem.chop(m_cfg.lineup.photo_suffix.size());
+            auto fit = faceIndex.constFind(ReportData::norm(stem));
+            if (fit != faceIndex.constEnd()) ph.faceW = fit.value().w;
+            if (ph.faceW <= 0.0) missingFace << ph.name;
+        }
+        ph.autoScale = m_cfg.lineup.auto_face_size ? Lineup::faceAutoScale(ph.faceW) : 1.0;
 
         // 门派 logo：名单里的门派 → 门派logo 目录
         QString faction = re ? re->faction : QString();
@@ -1936,12 +1969,13 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
         }
         logos.append(logo);
 
-        // 默认位置：本槽位居中、底边在姓名木牌上方 22px；若配置里保存过该选手的调整则覆盖
+        // 默认位置与缩放：槽位居中；照片内容底边贴住姓名木牌上边缘（内容过高时顶边贴住槽位上边界）；
+        // 未手动调整的照片按人脸宽度自动统一缩放；若配置里保存过该选手的调整则覆盖。
         QSize src = ph.image.isNull() ? QSize(240, 261) : ph.image.size();
-        QRectF dr = Lineup::defaultPhotoRect(i, src);
+        QRectF dr = Lineup::defaultPhotoRect(i, src, ph.autoScale, ph.opaqueTop, ph.opaqueBottom);
         ph.x = dr.x();
         ph.y = dr.y();
-        ph.scale = 1.0;
+        ph.scale = ph.autoScale;
         ph.cropX = 0; ph.cropY = 0; ph.cropW = 1.0; ph.cropH = 1.0;
         auto oit = m_cfg.lineup.photos.constFind(ph.key);
         if (oit != m_cfg.lineup.photos.constEnd())
@@ -1959,6 +1993,13 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
         warnings << QStringLiteral("缺少定妆照（后缀 %1）：").arg(m_cfg.lineup.photo_suffix) + missingPhoto.join(QStringLiteral("、"));
     if (!missingLogo.isEmpty())
         warnings << QStringLiteral("缺少门派logo：") + missingLogo.join(QStringLiteral("、"));
+    if (m_cfg.lineup.auto_face_size && !missingFace.isEmpty())
+    {
+        if (faceIndex.isEmpty())
+            warnings << QStringLiteral("未找到人脸索引 faces.json，照片使用默认缩放 100%");
+        else
+            warnings << QStringLiteral("未检测到人脸（使用默认缩放 100%）：") + missingFace.join(QStringLiteral("、"));
+    }
 }
 
 QString MainWindow::lineupOutputDir() const
@@ -2042,14 +2083,17 @@ void MainWindow::updatePreviewNow()
             data.line2 = l2;
             data.photos = photos;
             data.logos = logos;
-            // 预览背景不含照片，照片由预览控件按坐标/缩放/裁切实时叠加，方便拖动/缩放/裁切
-            QImage img = Renderer::renderLineup(basePath, data, m_cfg.options.draw_meta, m_cfg.styles, false);
+            // 预览背景为底图+两行文字；照片与前景层（logo/姓名）由预览控件按
+            // 底图 → 照片 → logo/姓名 的顺序叠加，便于拖动/缩放/裁切的实时编辑
+            QImage img = Renderer::renderLineup(basePath, data, m_cfg.options.draw_meta, m_cfg.styles, false, false);
+            QImage front = Renderer::renderLineupFront(data, m_cfg.styles);
             m_lineupPhotos = photos;
             m_lineupLogos = logos;
             if (m_lineupSelected < 0 && !m_lineupPhotos.isEmpty()) m_lineupSelected = 0;
             if (m_lineupSelected >= m_lineupPhotos.size()) m_lineupSelected = -1;
             m_preview->setLineupMode(true);
             m_preview->setLineupPhotos(m_lineupPhotos);
+            m_preview->setLineupFront(front);
             m_preview->setSelectedPhoto(m_lineupSelected);
             m_preview->setImage(img, m_cfg.view.zoom, m_cfg.view.panx, m_cfg.view.pany);
             refreshLineupPhotoCombo();
@@ -2200,8 +2244,9 @@ void MainWindow::resetSelectedPhoto()
 {
     if (m_lineupSelected < 0 || m_lineupSelected >= m_lineupPhotos.size()) return;
     LineupPhoto& p = m_lineupPhotos[m_lineupSelected];
-    QRectF dr = Lineup::defaultPhotoRect(m_lineupSelected, Lineup::sourceSize(p));
-    p.x = dr.x(); p.y = dr.y(); p.scale = 1.0;
+    QRectF dr = Lineup::defaultPhotoRect(m_lineupSelected, Lineup::sourceSize(p), p.autoScale,
+                                         p.opaqueTop, p.opaqueBottom);
+    p.x = dr.x(); p.y = dr.y(); p.scale = p.autoScale;
     p.cropX = 0; p.cropY = 0; p.cropW = 1.0; p.cropH = 1.0;
     p.overridden = false;
     m_cfg.lineup.photos.remove(p.key);

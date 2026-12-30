@@ -37,6 +37,7 @@ public:
     void setLineupCropMode(bool on);
     bool lineupCropMode() const { return m_cropMode; }
     void setLineupPhotos(const QVector<LineupPhoto>& photos);
+    void setLineupFront(const QImage& img);
     void setSelectedPhoto(int index);
     int selectedPhoto() const { return m_selectedPhoto; }
 
@@ -78,9 +79,12 @@ private:
     bool m_lineupMode = false;
     bool m_cropMode = false;
     QVector<LineupPhoto> m_photos;
+    QImage m_lineupFront;      // 门派 logo + 姓名（透明前景层，画在照片上方）
     int m_selectedPhoto = -1;
     int m_dragPhoto = -1;
     bool m_cropDrag = false;
+    bool m_snappedX = false;   // 拖动时水平吸附槽位中线
+    bool m_snappedY = false;   // 拖动时垂直吸附姓名木牌上边缘
     QPointF m_dragStartImg;
     QPointF m_photoStart;
     QPointF m_cropStartImg, m_cropCurImg;

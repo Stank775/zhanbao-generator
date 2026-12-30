@@ -213,6 +213,7 @@ private:
     QComboBox* m_cbLpPhoto = nullptr;
     QCheckBox* m_chkLpMakeFeed = nullptr;
     QCheckBox* m_chkLpCropMode = nullptr;
+    QCheckBox* m_chkLpAutoFace = nullptr;
     QSpinBox* m_spLpX = nullptr;
     QSpinBox* m_spLpY = nullptr;
     QSpinBox* m_spLpScale = nullptr;

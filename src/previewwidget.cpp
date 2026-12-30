@@ -6,6 +6,7 @@
 #include <QFontMetricsF>
 #include <QtMath>
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -49,6 +50,7 @@ void PreviewWidget::setImage(const QImage& img, double zoom, double panx, double
 void PreviewWidget::clearImage()
 {
     m_image = QImage();
+    m_lineupFront = QImage();
     m_zoom = 0;
     m_panX = m_panY = 0;
     m_userAdjusted = false;
@@ -103,6 +105,7 @@ int PreviewWidget::photoAt(const QPointF& widgetPos) const
         const LineupPhoto& ph = m_photos[i];
         if (ph.image.isNull()) continue;
         QRectF r = Lineup::photoRect(ph);
+        if (ph.slot >= 0 && !Lineup::clipRect(ph.slot).contains(ip)) continue;
         if (!r.contains(ip)) continue;
         // 映射回源图，透明像素不命中（方便点到透明区域时拖动画布）
         double sx = ph.cropX * ph.image.width() + (ip.x() - r.left()) / qMax(0.0001, ph.scale);
@@ -162,10 +165,12 @@ void PreviewWidget::setLineupMode(bool on)
 {
     if (m_lineupMode == on) return;
     m_lineupMode = on;
+    if (!on) m_lineupFront = QImage();
     m_panning = false;
     m_rubber = false;
     m_dragPhoto = -1;
     m_cropDrag = false;
+    m_snappedX = m_snappedY = false;
     updateCursor();
     update();
 }
@@ -182,7 +187,13 @@ void PreviewWidget::setLineupPhotos(const QVector<LineupPhoto>& photos)
 {
     m_photos = photos;
     if (m_selectedPhoto >= m_photos.size()) m_selectedPhoto = -1;
-    if (m_dragPhoto >= m_photos.size()) { m_dragPhoto = -1; m_cropDrag = false; }
+    if (m_dragPhoto >= m_photos.size()) { m_dragPhoto = -1; m_cropDrag = false; m_snappedX = m_snappedY = false; }
+    update();
+}
+
+void PreviewWidget::setLineupFront(const QImage& img)
+{
+    m_lineupFront = img;
     update();
 }
 
@@ -258,6 +269,7 @@ void PreviewWidget::mousePressEvent(QMouseEvent* e)
                     m_dragPhoto = hit;
                     m_dragStartImg = toImage(e->position());
                     m_photoStart = QPointF(m_photos[hit].x, m_photos[hit].y);
+                    m_snappedX = m_snappedY = false;
                     update();
                     e->accept();
                     return;
@@ -312,6 +324,28 @@ void PreviewWidget::mouseMoveEvent(QMouseEvent* e)
             LineupPhoto& ph = m_photos[m_dragPhoto];
             ph.x = m_photoStart.x() + d.x();
             ph.y = m_photoStart.y() + d.y();
+            m_snappedX = m_snappedY = false;
+            // 拖动吸附：照片内容底边 ↔ 姓名木牌上边缘；照片中心 ↔ 槽位中线。
+            // 阈值按屏幕像素换算为图像像素（12 屏幕像素），按住 Alt 可临时关闭吸附。
+            if (ph.slot >= 0 && m_zoom > 0 && !(e->modifiers() & Qt::AltModifier))
+            {
+                const double thr = qBound(8.0, 12.0 / m_zoom, 120.0);
+                const QRectF r = Lineup::photoRect(ph);
+                const double cx = r.center().x();
+                const double targetCx = Lineup::labelCenter(ph.slot).x();
+                const double bottom = Lineup::contentBottomY(ph);
+                const double targetBottom = Lineup::labelBarTop(ph.slot);
+                if (std::abs(cx - targetCx) <= thr)
+                {
+                    ph.x += targetCx - cx;
+                    m_snappedX = true;
+                }
+                if (std::abs(bottom - targetBottom) <= thr)
+                {
+                    ph.y += targetBottom - bottom;
+                    m_snappedY = true;
+                }
+            }
             update();
             emit lineupPhotoChanged(m_dragPhoto, ph.x, ph.y, ph.scale, ph.cropX, ph.cropY, ph.cropW, ph.cropH);
             e->accept();
@@ -375,6 +409,7 @@ void PreviewWidget::mouseReleaseEvent(QMouseEvent* e)
     if (m_lineupMode && m_dragPhoto >= 0)
     {
         m_dragPhoto = -1;
+        m_snappedX = m_snappedY = false;
         update();
         e->accept();
         return;
@@ -478,14 +513,27 @@ void PreviewWidget::paintEvent(QPaintEvent*)
             if (ph.image.isNull()) continue;
             QRectF ir = Lineup::photoRect(ph);
             QRectF wr(ox + ir.x() * m_zoom, oy + ir.y() * m_zoom, ir.width() * m_zoom, ir.height() * m_zoom);
+            p.save();
+            if (ph.slot >= 0)
+            {
+                // 与最终生成一致：照片裁剪在各自槽位内（不压住标题牌、姓名木牌与相邻列）
+                QRectF cr = Lineup::clipRect(ph.slot);
+                QRectF cw(ox + cr.x() * m_zoom, oy + cr.y() * m_zoom, cr.width() * m_zoom, cr.height() * m_zoom);
+                p.setClipRect(cw, Qt::IntersectClip);
+            }
             p.setRenderHint(QPainter::SmoothPixmapTransform, m_zoom < 2.0);
             p.drawImage(wr, ph.image, Lineup::sourceRect(ph));
+            p.restore();
         }
+        // 门派 logo 与姓名（透明前景层，位于照片上方）
+        if (!m_lineupFront.isNull())
+            p.drawImage(QRectF(ox, oy, w, h), m_lineupFront);
         // 选中照片的高亮框 + 标签
         if (m_selectedPhoto >= 0 && m_selectedPhoto < m_photos.size())
         {
             const LineupPhoto& ph = m_photos[m_selectedPhoto];
             QRectF ir = Lineup::photoRect(ph);
+            if (ph.slot >= 0) ir = ir.intersected(Lineup::clipRect(ph.slot));
             QRectF wr(ox + ir.x() * m_zoom, oy + ir.y() * m_zoom, ir.width() * m_zoom, ir.height() * m_zoom);
             QPen pen(QColor(86, 204, 242), 2.2);
             pen.setStyle(Qt::DashLine);
@@ -515,6 +563,32 @@ void PreviewWidget::paintEvent(QPaintEvent*)
             p.setPen(pen);
             p.setBrush(Qt::NoBrush);
             p.drawRect(cr);
+        }
+        // 拖动吸附参考线（金色虚线）
+        if (m_dragPhoto >= 0 && m_dragPhoto < m_photos.size() && (m_snappedX || m_snappedY))
+        {
+            const LineupPhoto& ph = m_photos[m_dragPhoto];
+            if (ph.slot >= 0)
+            {
+                QPointF c = Lineup::labelCenter(ph.slot);
+                QPen gp(QColor(255, 215, 0, 230), 1.6);
+                gp.setStyle(Qt::DashLine);
+                p.setPen(gp);
+                p.setBrush(Qt::NoBrush);
+                if (m_snappedY)
+                {
+                    double y = Lineup::labelBarTop(ph.slot);
+                    QPointF a = toWidget(QPointF(c.x() - 165, y));
+                    QPointF b = toWidget(QPointF(c.x() + 165, y));
+                    p.drawLine(a, b);
+                }
+                if (m_snappedX)
+                {
+                    QPointF a = toWidget(QPointF(c.x(), Lineup::cellTop(ph.slot)));
+                    QPointF b = toWidget(QPointF(c.x(), Lineup::labelBarTop(ph.slot)));
+                    p.drawLine(a, b);
+                }
+            }
         }
     }
     else if (m_showRegions)
@@ -578,7 +652,7 @@ void PreviewWidget::paintEvent(QPaintEvent*)
     if (m_lineupMode)
     {
         hint = m_cropMode ? QStringLiteral("裁切模式：在选中照片上拖拽选择保留区域 · Ctrl+滚轮缩放画布")
-                          : QStringLiteral("照片编辑：点击选中 · 拖动移动 · 滚轮缩放照片 · Ctrl+滚轮缩放画布");
+                          : QStringLiteral("照片编辑：拖动移动（吸附木牌上边缘/槽位中线，Alt 暂停）· 滚轮缩放照片 · Ctrl+滚轮缩放画布");
         hintColor = QColor(255, 255, 255);
     }
     else if (m_regionMode)
