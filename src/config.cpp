@@ -1,0 +1,329 @@
+#include "config.h"
+#include "renderer.h"
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QFile>
+#include <QSaveFile>
+#include <QDir>
+
+namespace
+{
+QString jstr(const QJsonObject& o, const QString& key, const QString& def)
+{
+    QJsonValue v = o.value(key);
+    return v.isString() ? v.toString() : def;
+}
+
+double jnum(const QJsonObject& o, const QString& key, double def)
+{
+    QJsonValue v = o.value(key);
+    return v.isDouble() ? v.toDouble() : def;
+}
+
+bool jbool(const QJsonObject& o, const QString& key, bool def)
+{
+    QJsonValue v = o.value(key);
+    return v.isBool() ? v.toBool() : def;
+}
+
+QJsonObject styleToJson(const StyleCfg& s)
+{
+    QJsonObject o;
+    o.insert("font", s.font);
+    o.insert("font_file", s.font_file);
+    o.insert("size", s.size);
+    o.insert("bold", s.bold);
+    o.insert("italic", s.italic);
+    o.insert("underline", s.underline);
+    o.insert("color", s.color);
+    o.insert("stroke_width", s.stroke_width);
+    o.insert("stroke_color", s.stroke_color);
+    return o;
+}
+
+StyleCfg styleFromJson(const QJsonObject& o, const StyleCfg& def)
+{
+    StyleCfg s = def;
+    s.font = jstr(o, "font", def.font);
+    if (s.font.trimmed().isEmpty()) s.font = def.font;
+    s.font_file = jstr(o, "font_file", "");
+    s.size = jnum(o, "size", def.size);
+    if (s.size <= 0) s.size = def.size;
+    s.bold = jbool(o, "bold", false);
+    s.italic = jbool(o, "italic", false);
+    s.underline = jbool(o, "underline", false);
+    s.color = jstr(o, "color", def.color);
+    if (s.color.trimmed().isEmpty()) s.color = def.color;
+    s.stroke_width = jnum(o, "stroke_width", 0);
+    s.stroke_color = jstr(o, "stroke_color", def.stroke_color);
+    if (s.stroke_color.trimmed().isEmpty()) s.stroke_color = def.stroke_color;
+    return s;
+}
+
+QJsonObject regionToJson(const RegionCfg& r)
+{
+    QJsonObject o;
+    o.insert("x", r.x);
+    o.insert("y", r.y);
+    o.insert("w", r.w);
+    o.insert("h", r.h);
+    return o;
+}
+
+RegionCfg regionFromJson(const QJsonObject& o, const RegionCfg& def)
+{
+    RegionCfg r = def;
+    r.x = jnum(o, "x", def.x);
+    r.y = jnum(o, "y", def.y);
+    r.w = jnum(o, "w", def.w);
+    r.h = jnum(o, "h", def.h);
+    return r;
+}
+
+QJsonObject gridLineToJson(const GridLineCfg& g)
+{
+    QJsonObject o;
+    o.insert("color", g.color);
+    o.insert("width", g.width);
+    o.insert("style", g.style);
+    o.insert("bold", g.bold);
+    return o;
+}
+
+GridLineCfg gridLineFromJson(const QJsonObject& o, const GridLineCfg& def)
+{
+    GridLineCfg g = def;
+    g.color = jstr(o, "color", def.color);
+    if (g.color.trimmed().isEmpty()) g.color = def.color;
+    g.width = jnum(o, "width", def.width);
+    if (g.width <= 0) g.width = def.width;
+    g.style = jstr(o, "style", def.style);
+    if (g.style != "solid" && g.style != "dash" && g.style != "dot" && g.style != "dashdot")
+        g.style = def.style;
+    g.bold = jbool(o, "bold", def.bold);
+    return g;
+}
+} // namespace
+
+namespace ConfigStore
+{
+Config makeDefault(const QString& appDir)
+{
+    Config c;
+    c.outputs.personal_dir = QDir(appDir).filePath(QStringLiteral("输出"));
+    c.outputs.faction_dir = QDir(appDir).filePath(QStringLiteral("输出"));
+    c.styles = Renderer::defaultStyles();
+    c.regions = Renderer::defaultRegions();
+    return c;
+}
+
+Config load(const QString& path, const QString& appDir)
+{
+    Config def = makeDefault(appDir);
+    QFile f(path);
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) return def;
+    QByteArray data = f.readAll();
+    f.close();
+    QJsonParseError err;
+    QJsonDocument doc = QJsonDocument::fromJson(data, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) return def;
+    QJsonObject o = doc.object();
+    Config c = def;
+
+    // files
+    if (o.value("files").isObject())
+    {
+        QJsonObject fo = o.value("files").toObject();
+        c.files.daily = jstr(fo, "daily", "");
+        c.files.roster = jstr(fo, "roster", "");
+        c.files.faction_xlsx = jstr(fo, "faction_xlsx", "");
+        c.files.base_personal = jstr(fo, "base_personal", "");
+        c.files.base_faction = jstr(fo, "base_faction", "");
+    }
+    // meta
+    if (o.value("meta").isObject())
+    {
+        QJsonObject mo = o.value("meta").toObject();
+        c.meta.date = jstr(mo, "date", "");
+        c.meta.time = jstr(mo, "time", "20:00");
+        if (c.meta.time.trimmed().isEmpty()) c.meta.time = "20:00";
+        c.meta.stage = jstr(mo, "stage", "常规赛");
+        if (c.meta.stage.trimmed().isEmpty()) c.meta.stage = "常规赛";
+        c.meta.round = jstr(mo, "round", "");
+        c.meta.group = jstr(mo, "group", "");
+        c.meta.setup1 = jstr(mo, "setup1", "");
+        c.meta.setup2 = jstr(mo, "setup2", "");
+        c.meta.setup3 = jstr(mo, "setup3", "");
+    }
+    // options
+    if (o.value("options").isObject())
+    {
+        QJsonObject oo = o.value("options").toObject();
+        c.options.draw_meta = jbool(oo, "draw_meta", true);
+        c.options.make_faction = jbool(oo, "make_faction", true);
+    }
+    // outputs
+    if (o.value("outputs").isObject())
+    {
+        QJsonObject oo = o.value("outputs").toObject();
+        c.outputs.personal_dir = jstr(oo, "personal_dir", "");
+        c.outputs.faction_dir = jstr(oo, "faction_dir", "");
+        if (c.outputs.personal_dir.trimmed().isEmpty()) c.outputs.personal_dir = def.outputs.personal_dir;
+        if (c.outputs.faction_dir.trimmed().isEmpty()) c.outputs.faction_dir = def.outputs.faction_dir;
+    }
+    // logo
+    if (o.value("logo").isObject())
+    {
+        QJsonObject lo = o.value("logo").toObject();
+        double g = jnum(lo, "global", 1.0);
+        if (g <= 0) g = 1.0;
+        c.logo.global = g;
+        c.logo.overrides.clear();
+        if (lo.value("overrides").isObject())
+        {
+            QJsonObject ov = lo.value("overrides").toObject();
+            for (auto it = ov.constBegin(); it != ov.constEnd(); ++it)
+            {
+                if (it.value().isDouble()) c.logo.overrides.insert(it.key(), it.value().toDouble());
+            }
+        }
+    }
+    // styles: 合并默认值，补齐缺失键
+    c.styles = def.styles;
+    if (o.value("styles").isObject())
+    {
+        QJsonObject so = o.value("styles").toObject();
+        for (auto it = def.styles.constBegin(); it != def.styles.constEnd(); ++it)
+        {
+            if (so.value(it.key()).isObject())
+                c.styles[it.key()] = styleFromJson(so.value(it.key()).toObject(), it.value());
+        }
+    }
+    // regions
+    c.regions = def.regions;
+    if (o.value("regions").isObject())
+    {
+        QJsonObject ro = o.value("regions").toObject();
+        for (auto it = def.regions.constBegin(); it != def.regions.constEnd(); ++it)
+        {
+            if (ro.value(it.key()).isObject())
+                c.regions[it.key()] = regionFromJson(ro.value(it.key()).toObject(), it.value());
+        }
+    }
+    // view
+    if (o.value("view").isObject())
+    {
+        QJsonObject vo = o.value("view").toObject();
+        c.view.zoom = jnum(vo, "zoom", 0);
+        c.view.panx = jnum(vo, "panx", 0);
+        c.view.pany = jnum(vo, "pany", 0);
+        c.view.selected_tab = int(jnum(vo, "selected_tab", 0));
+        c.view.selected_region = jstr(vo, "selected_region", "personal_table");
+        if (c.view.selected_region.isEmpty()) c.view.selected_region = "personal_table";
+        c.view.auto_refresh = jbool(vo, "auto_refresh", true);
+        c.view.show_regions = jbool(vo, "show_regions", true);
+    }
+    // grid（新增；缺失时保留默认）
+    c.grid = GridCfg();
+    if (o.value("grid").isObject())
+    {
+        QJsonObject go = o.value("grid").toObject();
+        GridCfg gdef;
+        if (go.value("inner").isObject()) c.grid.inner = gridLineFromJson(go.value("inner").toObject(), gdef.inner);
+        if (go.value("outer").isObject()) c.grid.outer = gridLineFromJson(go.value("outer").toObject(), gdef.outer);
+        if (go.value("extra").isObject()) c.grid.extra = gridLineFromJson(go.value("extra").toObject(), gdef.extra);
+        if (go.value("header_sep").isObject()) c.grid.header_sep = gridLineFromJson(go.value("header_sep").toObject(), gdef.header_sep);
+        c.grid.header_bg = jstr(go, "header_bg", gdef.header_bg);
+        if (c.grid.header_bg.trimmed().isEmpty()) c.grid.header_bg = gdef.header_bg;
+        c.grid.show = jbool(go, "show", true);
+    }
+    return c;
+}
+
+bool save(const Config& c, const QString& path)
+{
+    QJsonObject root;
+    {
+        QJsonObject o;
+        o.insert("daily", c.files.daily);
+        o.insert("roster", c.files.roster);
+        o.insert("faction_xlsx", c.files.faction_xlsx);
+        o.insert("base_personal", c.files.base_personal);
+        o.insert("base_faction", c.files.base_faction);
+        root.insert("files", o);
+    }
+    {
+        QJsonObject o;
+        o.insert("date", c.meta.date);
+        o.insert("time", c.meta.time);
+        o.insert("stage", c.meta.stage);
+        o.insert("round", c.meta.round);
+        o.insert("group", c.meta.group);
+        o.insert("setup1", c.meta.setup1);
+        o.insert("setup2", c.meta.setup2);
+        o.insert("setup3", c.meta.setup3);
+        root.insert("meta", o);
+    }
+    {
+        QJsonObject o;
+        o.insert("draw_meta", c.options.draw_meta);
+        o.insert("make_faction", c.options.make_faction);
+        root.insert("options", o);
+    }
+    {
+        QJsonObject o;
+        o.insert("personal_dir", c.outputs.personal_dir);
+        o.insert("faction_dir", c.outputs.faction_dir);
+        root.insert("outputs", o);
+    }
+    {
+        QJsonObject o;
+        o.insert("global", c.logo.global);
+        QJsonObject ov;
+        for (auto it = c.logo.overrides.constBegin(); it != c.logo.overrides.constEnd(); ++it)
+            ov.insert(it.key(), it.value());
+        o.insert("overrides", ov);
+        root.insert("logo", o);
+    }
+    {
+        QJsonObject o;
+        for (auto it = c.styles.constBegin(); it != c.styles.constEnd(); ++it)
+            o.insert(it.key(), styleToJson(it.value()));
+        root.insert("styles", o);
+    }
+    {
+        QJsonObject o;
+        for (auto it = c.regions.constBegin(); it != c.regions.constEnd(); ++it)
+            o.insert(it.key(), regionToJson(it.value()));
+        root.insert("regions", o);
+    }
+    {
+        QJsonObject o;
+        o.insert("zoom", c.view.zoom);
+        o.insert("panx", c.view.panx);
+        o.insert("pany", c.view.pany);
+        o.insert("selected_tab", c.view.selected_tab);
+        o.insert("selected_region", c.view.selected_region);
+        o.insert("auto_refresh", c.view.auto_refresh);
+        o.insert("show_regions", c.view.show_regions);
+        root.insert("view", o);
+    }
+    {
+        QJsonObject o;
+        o.insert("inner", gridLineToJson(c.grid.inner));
+        o.insert("outer", gridLineToJson(c.grid.outer));
+        o.insert("extra", gridLineToJson(c.grid.extra));
+        o.insert("header_sep", gridLineToJson(c.grid.header_sep));
+        o.insert("header_bg", c.grid.header_bg);
+        o.insert("show", c.grid.show);
+        root.insert("grid", o);
+    }
+
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    QByteArray data = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (f.write(data) != data.size()) { f.cancelWriting(); return false; }
+    return f.commit();
+}
+} // namespace ConfigStore

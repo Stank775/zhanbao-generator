@@ -1,0 +1,195 @@
+#pragma once
+#include <QMainWindow>
+#include <QStringList>
+#include <QMap>
+#include <QHash>
+#include <QVector>
+#include <QSize>
+#include "config.h"
+#include "reportdata.h"
+
+class QLineEdit;
+class QComboBox;
+class QSpinBox;
+class QDoubleSpinBox;
+class QCheckBox;
+class QPushButton;
+class QLabel;
+class QTabWidget;
+class QTimer;
+class QRadioButton;
+class PreviewWidget;
+class SampleWidget;
+
+class MainWindow : public QMainWindow
+{
+    Q_OBJECT
+public:
+    explicit MainWindow(QWidget* parent = nullptr);
+
+protected:
+    void closeEvent(QCloseEvent* e) override;
+
+private:
+    // ---------- 初始化 / 布局 ----------
+    void ensureDefaults();
+    QString firstExisting(const QStringList& names) const;
+    QString findDaily() const;
+    static QString deriveDate(const QString& stem);
+    static QString dateTag(const QString& date);
+    static QString fileDateTag(const QString& path);
+    static QSize imageSize(const QString& path);
+    RegionCfg scaledDefault(const QString& key) const;
+    void buildUi();
+    QWidget* buildContentPage();
+    QWidget* buildStylePage();
+    QWidget* buildGridPage();
+    QWidget* buildLogoPage();
+    QWidget* buildRegionPage();
+    QWidget* wrapPage(QWidget* inner);
+    void loadCfgToUi();
+    void loadLogoIndivUi();
+    void loadStyleToUi();
+    void updateSample();
+    void loadGeoToUi();
+    void loadGridToUi();
+    void attachEvents();
+
+    // ---------- 定时器 / 保存 ----------
+    void schedulePreview();
+    void schedulePreviewForce();
+    void scheduleSave();
+    void saveCfgNow();
+    void updateZoomLabel();
+    void setStatus(const QString& s);
+    void onContentChanged();
+
+    // ---------- 样式 / 网格 / logo / 区域 ----------
+    void applyStyleFromUi();
+    void pickColor(bool stroke);
+    void resetCurrentStyle();
+    void resetAllStyles();
+    void applyGridFromUi();
+    void pickGridColor(int which);
+    void resetGrid();
+    void applyGeoFromUi();
+    void resetCurrentGeo();
+    void onRegionSelected(const QRectF& rect);
+
+    // ---------- 文件 / 输出 ----------
+    void browseDaily();
+    void browseFile(QLineEdit* edit, const QString& title, const QString& filter);
+    void browseFolder(QLineEdit* edit, const QString& title);
+    void openOutDir(bool personal);
+
+    // ---------- 数据 / 预览 / 生成 ----------
+    QVector<Player> getPlayers();
+    QVector<FactionGroup> getGroups();
+    QHash<QString, RosterEntry> getRoster();
+    void composeLines(QString& line1, QString& line2, QString& fline) const;
+    void updatePreviewNow();
+    void assignPreview(const QImage& img);
+    void generate();
+
+    // ---------- 成员 ----------
+    QString m_appDir, m_cfgPath, m_logoDir;
+    Config m_cfg;
+    bool m_loading = true;
+    bool m_suppressStyle = false, m_suppressLogo = false, m_suppressRegion = false, m_suppressGrid = false;
+    QTimer* m_previewTimer = nullptr;
+    QTimer* m_saveTimer = nullptr;
+
+    QTabWidget* m_tabs = nullptr;
+    PreviewWidget* m_preview = nullptr;
+    QLabel* m_lblStatus = nullptr;
+    QLabel* m_lblZoom = nullptr;
+
+    // 预览工具条
+    QRadioButton* m_rbPersonal = nullptr;
+    QRadioButton* m_rbFaction = nullptr;
+    QCheckBox* m_chkAutoRefresh = nullptr;
+    QCheckBox* m_chkShowRegions = nullptr;
+    QPushButton* m_btnRefresh = nullptr;
+    QPushButton* m_btnFit = nullptr;
+    QPushButton* m_btnZoomIn = nullptr;
+    QPushButton* m_btnZoomOut = nullptr;
+
+    // 内容页
+    QLineEdit* m_edDaily = nullptr;
+    QLineEdit* m_edBaseP = nullptr;
+    QLineEdit* m_edFactionXlsx = nullptr;
+    QLineEdit* m_edBaseF = nullptr;
+    QLineEdit* m_edRoster = nullptr;
+    QLineEdit* m_edDate = nullptr;
+    QLineEdit* m_edTime = nullptr;
+    QLineEdit* m_edStage = nullptr;
+    QLineEdit* m_edRound = nullptr;
+    QLineEdit* m_edGroup = nullptr;
+    QLineEdit* m_edS1 = nullptr;
+    QLineEdit* m_edS2 = nullptr;
+    QLineEdit* m_edS3 = nullptr;
+    QLineEdit* m_edOutP = nullptr;
+    QLineEdit* m_edOutF = nullptr;
+    QCheckBox* m_chkDrawMeta = nullptr;
+    QCheckBox* m_chkMakeFaction = nullptr;
+
+    // 样式页
+    QComboBox* m_cbRegion = nullptr;
+    QComboBox* m_cbFont = nullptr;
+    QSpinBox* m_spSize = nullptr;
+    QSpinBox* m_spStrokeW = nullptr;
+    QCheckBox* m_chkBold = nullptr;
+    QCheckBox* m_chkItalic = nullptr;
+    QCheckBox* m_chkUnderline = nullptr;
+    QPushButton* m_btnColor = nullptr;
+    QPushButton* m_btnStrokeColor = nullptr;
+    SampleWidget* m_sample = nullptr;
+    QStringList m_styleKeys, m_styleLabels;
+
+    // 网格页
+    QCheckBox* m_chkGridShow = nullptr;
+    QPushButton* m_btnGridInnerColor = nullptr;
+    QPushButton* m_btnGridOuterColor = nullptr;
+    QPushButton* m_btnGridExtraColor = nullptr;
+    QPushButton* m_btnGridHeaderSepColor = nullptr;
+    QPushButton* m_btnGridHeaderBg = nullptr;
+    QDoubleSpinBox* m_spGridInnerW = nullptr;
+    QDoubleSpinBox* m_spGridOuterW = nullptr;
+    QDoubleSpinBox* m_spGridExtraW = nullptr;
+    QDoubleSpinBox* m_spGridHeaderSepW = nullptr;
+    QComboBox* m_cbGridInnerStyle = nullptr;
+    QComboBox* m_cbGridOuterStyle = nullptr;
+    QComboBox* m_cbGridExtraStyle = nullptr;
+    QComboBox* m_cbGridHeaderSepStyle = nullptr;
+    QCheckBox* m_chkGridInnerBold = nullptr;
+    QCheckBox* m_chkGridOuterBold = nullptr;
+    QCheckBox* m_chkGridExtraBold = nullptr;
+    QCheckBox* m_chkGridHeaderSepBold = nullptr;
+
+    // Logo/输出页
+    QSpinBox* m_spLogoGlobal = nullptr;
+    QSpinBox* m_spLogoIndiv = nullptr;
+    QComboBox* m_cbLogoFaction = nullptr;
+    QCheckBox* m_chkLogoIndiv = nullptr;
+    QPushButton* m_btnLogoReset = nullptr;
+
+    // 区域页
+    QComboBox* m_cbRegions = nullptr;
+    QSpinBox* m_spRX = nullptr;
+    QSpinBox* m_spRY = nullptr;
+    QSpinBox* m_spRW = nullptr;
+    QSpinBox* m_spRH = nullptr;
+    QCheckBox* m_chkRegionMode = nullptr;
+    QPushButton* m_btnRegionApply = nullptr;
+    QPushButton* m_btnRegionReset = nullptr;
+    QStringList m_geoKeys, m_geoLabels;
+
+    // 数据缓存
+    QString m_kPlayers, m_kGroups, m_kRoster;
+    QVector<Player> m_cPlayers;
+    QVector<FactionGroup> m_cGroups;
+    QHash<QString, RosterEntry> m_cRoster;
+    bool m_hasPlayers = false, m_hasGroups = false, m_hasRoster = false;
+
+    QStringList m_sampleTexts;
+};

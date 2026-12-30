@@ -1,0 +1,30 @@
+# Build output
+dist/
+build/
+release/
+debug/
+Makefile*
+*.o
+*.obj
+.qmake.stash
+*.user
+
+# Local runtime data (user specific / personal)
+config.json
+输出/
+门派logo/
+*.xlsx
+底图*.png
+门牌-底图*.png
+*.zip
+
+# Local screenshots (contain sample data)
+screenshots/
+
+# Logs / IDE / OS
+*.log
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
