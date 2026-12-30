@@ -82,6 +82,26 @@ struct GridCfg
     }
 };
 
+// 出战表：单个选手照片的位置 / 缩放 / 裁切（坐标为 1080×2191 底图像素；裁切为源图归一化比例 0..1）
+struct LineupPhotoCfg
+{
+    double x = 0, y = 0;
+    double scale = 1.0;
+    double crop_x = 0, crop_y = 0, crop_w = 1.0, crop_h = 1.0;
+};
+
+struct LineupCfg
+{
+    QString base_plain;                      // 底图：无投食二维码
+    QString base_feed;                       // 底图：底部带投食二维码
+    QString photo_dir;                       // 选手照片索引目录
+    QString photo_suffix = QStringLiteral("-彩"); // 只索引文件名以此后缀结尾的照片
+    QString output_dir;                      // 出战表输出目录
+    bool use_feed = false;                   // 预览/主输出使用“带投食二维码”底图
+    bool make_feed = true;                   // 生成时同时输出带投食二维码版本
+    QMap<QString, LineupPhotoCfg> photos;    // key = 归一化选手名
+};
+
 struct Config
 {
     FilesCfg files;
@@ -93,6 +113,7 @@ struct Config
     QMap<QString, RegionCfg> regions;
     ViewCfg view;
     GridCfg grid;
+    LineupCfg lineup;
 };
 
 namespace ConfigStore

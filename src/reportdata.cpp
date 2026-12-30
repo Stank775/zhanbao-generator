@@ -191,6 +191,77 @@ QVector<Player> parseDaily(const QString& xlsxPath)
     return players;
 }
 
+QStringList parseDailyParticipantNames(const QString& xlsxPath)
+{
+    XlsxBook wb(xlsxPath);
+    QString sheetName;
+    if (wb.hasSheet(QStringLiteral("当日战报")))
+        sheetName = QStringLiteral("当日战报");
+    else
+    {
+        for (const QString& nm : wb.names())
+        {
+            if (nm.contains(QStringLiteral("战报"))) { sheetName = nm; break; }
+        }
+    }
+    Worksheet ws = wb.getSheet(sheetName);
+    if (ws.name.isEmpty())
+        throw ZbError(QStringLiteral("找不到「当日战报」工作表"));
+
+    int headerRow = -1;
+    const int scanRows = qMin(ws.maxRow, 20);
+    for (int r = 1; r <= scanRows; ++r)
+    {
+        QString sb;
+        for (int c = 1; c <= ws.maxCol; ++c) sb += ws.get(r, c);
+        QString txt = removeSpaces(sb);
+        if (txt.contains(QStringLiteral("排名")) && txt.contains(QStringLiteral("总分")) &&
+            txt.contains(QStringLiteral("选手")))
+        {
+            headerRow = r;
+            break;
+        }
+    }
+    if (headerRow < 0)
+        throw ZbError(QStringLiteral("当日战报中找不到表头（排名/选手/总分）"));
+
+    QHash<QString, int> hdr;
+    for (int c = 1; c <= ws.maxCol; ++c)
+    {
+        QString v = removeSpaces(ws.get(headerRow, c));
+        if (!v.isEmpty() && !hdr.contains(v)) hdr.insert(v, c);
+    }
+    int rankCol = hdr.value(QStringLiteral("排名"), 1);
+    int firstRoundCol = hdr.value(QStringLiteral("第一局"), rankCol + 2);
+    int playerCol = -1, best = -1;
+    for (int c = rankCol + 1; c < firstRoundCol; ++c)
+    {
+        int n = 0;
+        for (int r = headerRow + 1; r <= ws.maxRow; ++r)
+            if (!ws.get(r, c).trimmed().isEmpty()) ++n;
+        if (n > best) { best = n; playerCol = c; }
+    }
+    if (playerCol < 0) playerCol = rankCol + 2;
+
+    QStringList names;
+    int row = headerRow + 1;
+    while (row <= ws.maxRow)
+    {
+        QString name = ws.get(row, playerCol).trimmed();
+        if (!name.isEmpty())
+        {
+            // 去掉变体选择符/零宽字符，保留原始大小写
+            name.remove(QChar(0xFE0F));
+            name.remove(QChar(0xFE0E));
+            name.remove(QChar(0x200B));
+            names.append(name);
+            row += 3;
+        }
+        else ++row;
+    }
+    return names;
+}
+
 QVector<FactionGroup> parseFaction(const QString& xlsxPath)
 {
     XlsxBook wb(xlsxPath);

@@ -3,9 +3,12 @@
 #include <QImage>
 #include <QMap>
 #include <QPointF>
+#include <QVector>
 #include "config.h"
+#include "lineup.h"
 
-// 预览画布：Ctrl+滚轮缩放、拖动平移、鼠标框选区域、区域叠加显示。
+// 预览画布：Ctrl+滚轮缩放、拖动平移、鼠标框选区域、区域叠加显示；
+// 出战表模式下还支持选中/拖动/滚轮缩放/裁切单个选手照片。
 class PreviewWidget : public QWidget
 {
     Q_OBJECT
@@ -28,9 +31,21 @@ public:
     void setRegions(const QMap<QString, RegionCfg>& regions);
     void setSelectedRegion(const QString& key);
 
+    // ---- 出战表照片编辑 ----
+    void setLineupMode(bool on);
+    bool lineupMode() const { return m_lineupMode; }
+    void setLineupCropMode(bool on);
+    bool lineupCropMode() const { return m_cropMode; }
+    void setLineupPhotos(const QVector<LineupPhoto>& photos);
+    void setSelectedPhoto(int index);
+    int selectedPhoto() const { return m_selectedPhoto; }
+
 signals:
     void viewChanged();
     void regionRectSelected(const QRectF& rect);
+    void lineupPhotoSelected(int index);
+    void lineupPhotoChanged(int index, double x, double y, double scale,
+                            double cropX, double cropY, double cropW, double cropH);
 
 protected:
     void paintEvent(QPaintEvent* e) override;
@@ -43,6 +58,10 @@ protected:
 private:
     double offX() const;
     double offY() const;
+    QPointF toImage(const QPointF& widgetPos) const;
+    QPointF toWidget(const QPointF& imagePos) const;
+    int photoAt(const QPointF& widgetPos) const;
+    void updateCursor();
 
     QImage m_image;
     double m_zoom = 0, m_panX = 0, m_panY = 0;
@@ -54,4 +73,15 @@ private:
     QPointF m_startPt, m_curPt, m_lastPan;
     QMap<QString, RegionCfg> m_regions;
     QString m_selectedRegion;
+
+    // 出战表
+    bool m_lineupMode = false;
+    bool m_cropMode = false;
+    QVector<LineupPhoto> m_photos;
+    int m_selectedPhoto = -1;
+    int m_dragPhoto = -1;
+    bool m_cropDrag = false;
+    QPointF m_dragStartImg;
+    QPointF m_photoStart;
+    QPointF m_cropStartImg, m_cropCurImg;
 };

@@ -7,6 +7,7 @@
 #include <QSize>
 #include "config.h"
 #include "reportdata.h"
+#include "lineup.h"
 
 class QLineEdit;
 class QComboBox;
@@ -34,6 +35,7 @@ private:
     // ---------- 初始化 / 布局 ----------
     void ensureDefaults();
     QString firstExisting(const QStringList& names) const;
+    QString firstExistingUp(const QStringList& names, bool wantDir) const;
     QString findDaily() const;
     static QString deriveDate(const QString& stem);
     static QString dateTag(const QString& date);
@@ -46,6 +48,7 @@ private:
     QWidget* buildGridPage();
     QWidget* buildLogoPage();
     QWidget* buildRegionPage();
+    QWidget* buildLineupPage();
     QWidget* wrapPage(QWidget* inner);
     void loadCfgToUi();
     void loadLogoIndivUi();
@@ -53,6 +56,9 @@ private:
     void updateSample();
     void loadGeoToUi();
     void loadGridToUi();
+    void loadLineupUi();
+    void loadLineupPhotoUi();
+    void refreshLineupPhotoCombo();
     void attachEvents();
 
     // ---------- 定时器 / 保存 ----------
@@ -75,6 +81,13 @@ private:
     void applyGeoFromUi();
     void resetCurrentGeo();
     void onRegionSelected(const QRectF& rect);
+    void applyLineupPhotoFromUi();
+    void onLineupPhotoSelected(int index);
+    void onLineupPhotoChanged(int index, double x, double y, double scale,
+                              double cropX, double cropY, double cropW, double cropH);
+    void resetSelectedPhoto();
+    void clearSelectedCrop();
+    void resetAllPhotos();
 
     // ---------- 文件 / 输出 ----------
     void browseDaily();
@@ -86,10 +99,15 @@ private:
     QVector<Player> getPlayers();
     QVector<FactionGroup> getGroups();
     QHash<QString, RosterEntry> getRoster();
+    void buildLineupData(QString& line1, QString& line2, QVector<LineupPhoto>& photos,
+                         QVector<QImage>& logos, QStringList& warnings);
+    QString lineupOutputDir() const;
+    void openLineupOutDir();
     void composeLines(QString& line1, QString& line2, QString& fline) const;
     void updatePreviewNow();
     void assignPreview(const QImage& img);
     void generate();
+    void generateLineup();
 
     // ---------- 成员 ----------
     QString m_appDir, m_cfgPath, m_logoDir;
@@ -107,6 +125,7 @@ private:
     // 预览工具条
     QRadioButton* m_rbPersonal = nullptr;
     QRadioButton* m_rbFaction = nullptr;
+    QRadioButton* m_rbLineup = nullptr;
     QCheckBox* m_chkAutoRefresh = nullptr;
     QCheckBox* m_chkShowRegions = nullptr;
     QPushButton* m_btnRefresh = nullptr;
@@ -183,6 +202,30 @@ private:
     QPushButton* m_btnRegionApply = nullptr;
     QPushButton* m_btnRegionReset = nullptr;
     QStringList m_geoKeys, m_geoLabels;
+
+    // 出战表页
+    QLineEdit* m_edLpBasePlain = nullptr;
+    QLineEdit* m_edLpBaseFeed = nullptr;
+    QLineEdit* m_edLpPhotoDir = nullptr;
+    QLineEdit* m_edLpSuffix = nullptr;
+    QLineEdit* m_edLpOut = nullptr;
+    QComboBox* m_cbLpBase = nullptr;
+    QComboBox* m_cbLpPhoto = nullptr;
+    QCheckBox* m_chkLpMakeFeed = nullptr;
+    QCheckBox* m_chkLpCropMode = nullptr;
+    QSpinBox* m_spLpX = nullptr;
+    QSpinBox* m_spLpY = nullptr;
+    QSpinBox* m_spLpScale = nullptr;
+    QPushButton* m_btnLpReset = nullptr;
+    QPushButton* m_btnLpClearCrop = nullptr;
+    QPushButton* m_btnLpResetAll = nullptr;
+    QPushButton* m_btnLpGen = nullptr;
+    QPushButton* m_btnLpOpen = nullptr;
+    QLabel* m_lblLpInfo = nullptr;
+    bool m_suppressLineup = false;
+    int m_lineupSelected = -1;
+    QVector<LineupPhoto> m_lineupPhotos;
+    QVector<QImage> m_lineupLogos;
 
     // 数据缓存
     QString m_kPlayers, m_kGroups, m_kRoster;

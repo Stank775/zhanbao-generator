@@ -38,8 +38,8 @@ QPushButton:disabled { color: #A79B86; background: #EFE8DA; }
 QCheckBox, QRadioButton { color: #2B241A; spacing: 6px; background: transparent; }
 QTabWidget::pane { border: none; background: transparent; }
 QTabBar::tab {
-    background: #E7DCC6; color: #5C5140; padding: 8px 16px; margin-right: 2px;
-    border-top-left-radius: 8px; border-top-right-radius: 8px; min-width: 80px;
+    background: #E7DCC6; color: #5C5140; padding: 8px 11px; margin-right: 2px;
+    border-top-left-radius: 8px; border-top-right-radius: 8px; min-width: 62px;
     font-weight: bold;
 }
 QTabBar::tab:selected { background: #FFFDF8; color: #115E59; border-bottom: 3px solid #0F766E; }

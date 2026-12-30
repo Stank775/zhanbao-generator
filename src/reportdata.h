@@ -44,6 +44,8 @@ namespace ReportData
     QString fmtNum(double d);
     QStringList parseRoundText(const QString& v);
     QVector<Player> parseDaily(const QString& xlsxPath);
+    // 出战表用：按「当日战报」工作表里的选手行顺序返回参战选手名（不按总分重排，最多 12 个位置）
+    QStringList parseDailyParticipantNames(const QString& xlsxPath);
     QVector<FactionGroup> parseFaction(const QString& xlsxPath);
     QHash<QString, RosterEntry> loadRoster(const QString& xlsxPath);
     QHash<QString, QString> buildLogoIndex(const QString& logoDir);

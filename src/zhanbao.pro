@@ -3,7 +3,7 @@ QT += zlib_private
 
 TEMPLATE = app
 TARGET = ZhanbaoGenerator
-VERSION = 1.0.0
+VERSION = 1.1.0
 CONFIG += c++17 release
 CONFIG -= debug_and_release debug_and_release_target
 DESTDIR = $$PWD/release
@@ -22,6 +22,7 @@ SOURCES += \
     reportdata.cpp \
     textdraw.cpp \
     renderer.cpp \
+    lineup.cpp \
     ui.cpp \
     previewwidget.cpp \
     outputbrowser.cpp \
@@ -34,6 +35,7 @@ HEADERS += \
     reportdata.h \
     textdraw.h \
     renderer.h \
+    lineup.h \
     ui.h \
     previewwidget.h \
     outputbrowser.h \

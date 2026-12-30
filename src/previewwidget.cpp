@@ -52,6 +52,10 @@ void PreviewWidget::clearImage()
     m_zoom = 0;
     m_panX = m_panY = 0;
     m_userAdjusted = false;
+    m_panning = false;
+    m_rubber = false;
+    m_dragPhoto = -1;
+    m_cropDrag = false;
     update();
 }
 
@@ -79,6 +83,37 @@ double PreviewWidget::offY() const
     return (height() - m_image.height() * m_zoom) / 2.0 + m_panY;
 }
 
+QPointF PreviewWidget::toImage(const QPointF& widgetPos) const
+{
+    if (m_zoom <= 0) return widgetPos;
+    return QPointF((widgetPos.x() - offX()) / m_zoom, (widgetPos.y() - offY()) / m_zoom);
+}
+
+QPointF PreviewWidget::toWidget(const QPointF& imagePos) const
+{
+    return QPointF(offX() + imagePos.x() * m_zoom, offY() + imagePos.y() * m_zoom);
+}
+
+int PreviewWidget::photoAt(const QPointF& widgetPos) const
+{
+    if (!m_lineupMode || m_zoom <= 0) return -1;
+    QPointF ip = toImage(widgetPos);
+    for (int i = m_photos.size() - 1; i >= 0; --i)
+    {
+        const LineupPhoto& ph = m_photos[i];
+        if (ph.image.isNull()) continue;
+        QRectF r = Lineup::photoRect(ph);
+        if (!r.contains(ip)) continue;
+        // 映射回源图，透明像素不命中（方便点到透明区域时拖动画布）
+        double sx = ph.cropX * ph.image.width() + (ip.x() - r.left()) / qMax(0.0001, ph.scale);
+        double sy = ph.cropY * ph.image.height() + (ip.y() - r.top()) / qMax(0.0001, ph.scale);
+        int ix = qBound(0, int(sx), ph.image.width() - 1);
+        int iy = qBound(0, int(sy), ph.image.height() - 1);
+        if (qAlpha(ph.image.pixel(ix, iy)) > 16) return i;
+    }
+    return -1;
+}
+
 void PreviewWidget::zoomBy(double factor, const QPointF& around)
 {
     if (m_image.isNull()) return;
@@ -101,7 +136,7 @@ void PreviewWidget::zoomBy(double factor, const QPointF& around)
 void PreviewWidget::setRegionMode(bool on)
 {
     m_regionMode = on;
-    setCursor(on ? Qt::CrossCursor : Qt::OpenHandCursor);
+    updateCursor();
     update();
 }
 
@@ -123,6 +158,48 @@ void PreviewWidget::setSelectedRegion(const QString& key)
     update();
 }
 
+void PreviewWidget::setLineupMode(bool on)
+{
+    if (m_lineupMode == on) return;
+    m_lineupMode = on;
+    m_panning = false;
+    m_rubber = false;
+    m_dragPhoto = -1;
+    m_cropDrag = false;
+    updateCursor();
+    update();
+}
+
+void PreviewWidget::setLineupCropMode(bool on)
+{
+    m_cropMode = on;
+    if (m_cropDrag) { m_cropDrag = false; m_dragPhoto = -1; }
+    updateCursor();
+    update();
+}
+
+void PreviewWidget::setLineupPhotos(const QVector<LineupPhoto>& photos)
+{
+    m_photos = photos;
+    if (m_selectedPhoto >= m_photos.size()) m_selectedPhoto = -1;
+    if (m_dragPhoto >= m_photos.size()) { m_dragPhoto = -1; m_cropDrag = false; }
+    update();
+}
+
+void PreviewWidget::setSelectedPhoto(int index)
+{
+    if (index < 0 || index >= m_photos.size()) index = -1;
+    m_selectedPhoto = index;
+    update();
+}
+
+void PreviewWidget::updateCursor()
+{
+    if (m_panning) { setCursor(Qt::ClosedHandCursor); return; }
+    if (m_lineupMode) setCursor(m_cropMode ? Qt::CrossCursor : Qt::OpenHandCursor);
+    else setCursor(m_regionMode ? Qt::CrossCursor : Qt::OpenHandCursor);
+}
+
 void PreviewWidget::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
@@ -136,6 +213,70 @@ void PreviewWidget::resizeEvent(QResizeEvent* e)
 void PreviewWidget::mousePressEvent(QMouseEvent* e)
 {
     if (m_image.isNull()) { QWidget::mousePressEvent(e); return; }
+
+    if (m_lineupMode)
+    {
+        if (e->button() == Qt::LeftButton)
+        {
+            if (m_cropMode)
+            {
+                // 裁切模式：只要起点在当前选中照片的显示矩形内即可开始（允许从透明区域起笔）
+                QPointF ip = toImage(e->position());
+                int target = -1;
+                if (m_selectedPhoto >= 0 && m_selectedPhoto < m_photos.size())
+                {
+                    if (!m_photos[m_selectedPhoto].image.isNull() &&
+                        Lineup::photoRect(m_photos[m_selectedPhoto]).contains(ip))
+                        target = m_selectedPhoto;
+                }
+                if (target < 0) target = photoAt(e->position());
+                if (target >= 0)
+                {
+                    if (target != m_selectedPhoto)
+                    {
+                        m_selectedPhoto = target;
+                        emit lineupPhotoSelected(target);
+                    }
+                    m_dragPhoto = target;
+                    m_cropDrag = true;
+                    m_cropStartImg = m_cropCurImg = ip;
+                    update();
+                    e->accept();
+                    return;
+                }
+            }
+            else
+            {
+                int hit = photoAt(e->position());
+                if (hit >= 0)
+                {
+                    if (hit != m_selectedPhoto)
+                    {
+                        m_selectedPhoto = hit;
+                        emit lineupPhotoSelected(hit);
+                    }
+                    m_dragPhoto = hit;
+                    m_dragStartImg = toImage(e->position());
+                    m_photoStart = QPointF(m_photos[hit].x, m_photos[hit].y);
+                    update();
+                    e->accept();
+                    return;
+                }
+            }
+        }
+        else if (e->button() != Qt::MiddleButton)
+        {
+            QWidget::mousePressEvent(e);
+            return;
+        }
+        // 空白处左键 / 中键：平移画布
+        m_panning = true;
+        m_lastPan = e->position();
+        setCursor(Qt::ClosedHandCursor);
+        e->accept();
+        return;
+    }
+
     if (e->button() == Qt::LeftButton && m_regionMode)
     {
         m_rubber = true;
@@ -155,6 +296,29 @@ void PreviewWidget::mousePressEvent(QMouseEvent* e)
 
 void PreviewWidget::mouseMoveEvent(QMouseEvent* e)
 {
+    if (m_lineupMode)
+    {
+        if (m_cropDrag)
+        {
+            m_cropCurImg = toImage(e->position());
+            update();
+            e->accept();
+            return;
+        }
+        if (m_dragPhoto >= 0 && m_dragPhoto < m_photos.size())
+        {
+            QPointF ip = toImage(e->position());
+            QPointF d = ip - m_dragStartImg;
+            LineupPhoto& ph = m_photos[m_dragPhoto];
+            ph.x = m_photoStart.x() + d.x();
+            ph.y = m_photoStart.y() + d.y();
+            update();
+            emit lineupPhotoChanged(m_dragPhoto, ph.x, ph.y, ph.scale, ph.cropX, ph.cropY, ph.cropW, ph.cropH);
+            e->accept();
+            return;
+        }
+    }
+
     if (m_rubber)
     {
         m_curPt = e->position();
@@ -176,6 +340,46 @@ void PreviewWidget::mouseMoveEvent(QMouseEvent* e)
 
 void PreviewWidget::mouseReleaseEvent(QMouseEvent* e)
 {
+    if (m_lineupMode && m_cropDrag)
+    {
+        m_cropDrag = false;
+        int idx = m_dragPhoto;
+        m_dragPhoto = -1;
+        if (idx >= 0 && idx < m_photos.size() && m_cropCurImg != m_cropStartImg)
+        {
+            LineupPhoto& ph = m_photos[idx];
+            QRectF disp = Lineup::photoRect(ph);
+            QRectF want = QRectF(m_cropStartImg, m_cropCurImg).normalized();
+            QRectF sel = want.intersected(disp);
+            QSize s = ph.image.size();
+            if (!ph.image.isNull() && sel.width() >= 2.0 && sel.height() >= 2.0 && ph.scale > 0.0001)
+            {
+                double sx1 = ph.cropX * s.width() + (sel.left() - disp.left()) / ph.scale;
+                double sy1 = ph.cropY * s.height() + (sel.top() - disp.top()) / ph.scale;
+                double sx2 = ph.cropX * s.width() + (sel.right() - disp.left()) / ph.scale;
+                double sy2 = ph.cropY * s.height() + (sel.bottom() - disp.top()) / ph.scale;
+                double nx = qBound(0.0, sx1 / s.width(), 1.0);
+                double ny = qBound(0.0, sy1 / s.height(), 1.0);
+                double nw = qBound(0.01, (sx2 - sx1) / s.width(), 1.0 - nx);
+                double nh = qBound(0.01, (sy2 - sy1) / s.height(), 1.0 - ny);
+                ph.cropX = nx; ph.cropY = ny; ph.cropW = nw; ph.cropH = nh;
+                ph.x = sel.left();
+                ph.y = sel.top();
+                emit lineupPhotoChanged(idx, ph.x, ph.y, ph.scale, ph.cropX, ph.cropY, ph.cropW, ph.cropH);
+            }
+        }
+        update();
+        e->accept();
+        return;
+    }
+    if (m_lineupMode && m_dragPhoto >= 0)
+    {
+        m_dragPhoto = -1;
+        update();
+        e->accept();
+        return;
+    }
+
     if (m_rubber)
     {
         m_rubber = false;
@@ -197,7 +401,7 @@ void PreviewWidget::mouseReleaseEvent(QMouseEvent* e)
     else if (m_panning)
     {
         m_panning = false;
-        setCursor(m_regionMode ? Qt::CrossCursor : Qt::OpenHandCursor);
+        updateCursor();
         emit viewChanged();
         e->accept();
     }
@@ -206,13 +410,40 @@ void PreviewWidget::mouseReleaseEvent(QMouseEvent* e)
 
 void PreviewWidget::wheelEvent(QWheelEvent* e)
 {
-    if ((e->modifiers() & Qt::ControlModifier) && !m_image.isNull())
+    if (m_image.isNull()) { e->ignore(); return; }
+    if ((e->modifiers() & Qt::ControlModifier))
     {
         double factor = std::pow(1.15, e->angleDelta().y() / 120.0);
         zoomBy(factor, e->position());
         e->accept();
+        return;
     }
-    else e->ignore();
+    if (m_lineupMode)
+    {
+        int hit = photoAt(e->position());
+        if (hit >= 0)
+        {
+            LineupPhoto& ph = m_photos[hit];
+            double oldScale = ph.scale;
+            double factor = std::pow(1.1, e->angleDelta().y() / 120.0);
+            double newScale = qBound(0.05, oldScale * factor, 8.0);
+            double f = newScale / oldScale;
+            QPointF ip = toImage(e->position());
+            ph.x = ip.x() - (ip.x() - ph.x) * f;
+            ph.y = ip.y() - (ip.y() - ph.y) * f;
+            ph.scale = newScale;
+            if (hit != m_selectedPhoto)
+            {
+                m_selectedPhoto = hit;
+                emit lineupPhotoSelected(hit);
+            }
+            update();
+            emit lineupPhotoChanged(hit, ph.x, ph.y, ph.scale, ph.cropX, ph.cropY, ph.cropW, ph.cropH);
+            e->accept();
+            return;
+        }
+    }
+    e->ignore();
 }
 
 void PreviewWidget::paintEvent(QPaintEvent*)
@@ -238,7 +469,55 @@ void PreviewWidget::paintEvent(QPaintEvent*)
     p.fillRect(QRectF(ox + 8, oy + 8, w, h), QColor(23, 19, 16));
     p.drawImage(QRectF(ox, oy, w, h), m_image);
 
-    if (m_showRegions)
+    if (m_lineupMode)
+    {
+        // 照片（与最终生成使用同一组坐标/缩放/裁切）
+        for (int i = 0; i < m_photos.size(); ++i)
+        {
+            const LineupPhoto& ph = m_photos[i];
+            if (ph.image.isNull()) continue;
+            QRectF ir = Lineup::photoRect(ph);
+            QRectF wr(ox + ir.x() * m_zoom, oy + ir.y() * m_zoom, ir.width() * m_zoom, ir.height() * m_zoom);
+            p.setRenderHint(QPainter::SmoothPixmapTransform, m_zoom < 2.0);
+            p.drawImage(wr, ph.image, Lineup::sourceRect(ph));
+        }
+        // 选中照片的高亮框 + 标签
+        if (m_selectedPhoto >= 0 && m_selectedPhoto < m_photos.size())
+        {
+            const LineupPhoto& ph = m_photos[m_selectedPhoto];
+            QRectF ir = Lineup::photoRect(ph);
+            QRectF wr(ox + ir.x() * m_zoom, oy + ir.y() * m_zoom, ir.width() * m_zoom, ir.height() * m_zoom);
+            QPen pen(QColor(86, 204, 242), 2.2);
+            pen.setStyle(Qt::DashLine);
+            p.setPen(pen);
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(wr.adjusted(-2, -2, 2, 2));
+            QFont f = font();
+            f.setPointSizeF(8.5);
+            f.setBold(true);
+            p.setFont(f);
+            QString tag = QStringLiteral("照片 %1 · %2").arg(m_selectedPhoto + 1).arg(ph.name);
+            QFontMetricsF fm(f);
+            double tw = fm.horizontalAdvance(tag);
+            QRectF lr(wr.left(), qMax(0.0, wr.top() - fm.height() - 2), tw + 10, fm.height() + 2);
+            p.fillRect(lr, QColor(20, 18, 16, 220));
+            p.setPen(QColor(255, 255, 255));
+            p.drawText(lr.adjusted(5, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, tag);
+        }
+        // 裁切框
+        if (m_cropDrag)
+        {
+            QPointF a = toWidget(m_cropStartImg), b = toWidget(m_cropCurImg);
+            QRectF cr = QRectF(a, b).normalized();
+            p.fillRect(cr, QColor(255, 215, 0, 40));
+            QPen pen(QColor(255, 215, 0), 1.8);
+            pen.setStyle(Qt::DashLine);
+            p.setPen(pen);
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(cr);
+        }
+    }
+    else if (m_showRegions)
     {
         const auto& list = Renderer::regionList();
         for (int i = 0; i < list.size(); ++i)
@@ -276,7 +555,7 @@ void PreviewWidget::paintEvent(QPaintEvent*)
         }
     }
 
-    if (m_rubber)
+    if (m_rubber && !m_lineupMode)
     {
         QRectF r = QRectF(m_startPt, m_curPt).normalized();
         QPen pen(QColor(255, 215, 0), 1.6);
@@ -294,13 +573,24 @@ void PreviewWidget::paintEvent(QPaintEvent*)
     p.setPen(Qt::white);
     p.drawText(QRectF(18, height() - 31, 100, 22), Qt::AlignLeft | Qt::AlignVCenter, zt);
 
-    if (m_regionMode)
+    QString hint;
+    QColor hintColor = QColor(255, 215, 0);
+    if (m_lineupMode)
     {
-        const QString hint = QStringLiteral("框选模式：按住左键拖拽选择区域");
+        hint = m_cropMode ? QStringLiteral("裁切模式：在选中照片上拖拽选择保留区域 · Ctrl+滚轮缩放画布")
+                          : QStringLiteral("照片编辑：点击选中 · 拖动移动 · 滚轮缩放照片 · Ctrl+滚轮缩放画布");
+        hintColor = QColor(255, 255, 255);
+    }
+    else if (m_regionMode)
+    {
+        hint = QStringLiteral("框选模式：按住左键拖拽选择区域");
+    }
+    if (!hint.isEmpty())
+    {
         QFontMetricsF fm(small);
         double tw = fm.horizontalAdvance(hint);
         p.fillRect(QRectF(width() - tw - 28, height() - 30, tw + 18, 20), QColor(20, 18, 16, 170));
-        p.setPen(QColor(255, 215, 0));
+        p.setPen(hintColor);
         p.drawText(QRectF(width() - tw - 20, height() - 31, tw + 10, 22), Qt::AlignLeft | Qt::AlignVCenter, hint);
     }
 }

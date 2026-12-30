@@ -7,6 +7,7 @@
 #include <QImage>
 #include "config.h"
 #include "reportdata.h"
+#include "lineup.h"
 
 struct KeyLabel
 {
@@ -34,6 +35,10 @@ inline const QString K_FGROUPSUB = QStringLiteral("faction_group_sub");
 inline const QString K_FRANK = QStringLiteral("faction_rank");
 inline const QString K_FNAME = QStringLiteral("faction_name");
 inline const QString K_FPOINTS = QStringLiteral("faction_points");
+// 出战表文字样式区域
+inline const QString K_LINEUP_META1 = QStringLiteral("lineup_meta1");
+inline const QString K_LINEUP_META2 = QStringLiteral("lineup_meta2");
+inline const QString K_LINEUP_NAME = QStringLiteral("lineup_name");
 
 // 生成区域 key
 inline const QString R_PTABLE = QStringLiteral("personal_table");
@@ -64,4 +69,8 @@ QImage renderPersonal(const QString& basePath, const QVector<Player>& players,
 QImage renderFaction(const QString& basePath, const QVector<FactionGroup>& groups, const QString& line1,
                      bool drawMeta, const QMap<QString, StyleCfg>& styles,
                      const QMap<QString, RegionCfg>& regions, const GridCfg& grid);
+
+// 出战表：includePhotos=false 时只返回底图+两行文字+门派logo+姓名（供预览叠加可拖动照片）
+QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool drawMeta,
+                    const QMap<QString, StyleCfg>& styles, bool includePhotos);
 }

@@ -508,6 +508,9 @@ const QVector<KeyLabel>& styleRegionList()
         {K_FRANK, QStringLiteral("门派积分 · 名次（一~六）")},
         {K_FNAME, QStringLiteral("门派积分 · 门派名")},
         {K_FPOINTS, QStringLiteral("门派积分 · 积分")},
+        {K_LINEUP_META1, QStringLiteral("出战表 · 木牌第一行（日期/时间/阶段/轮次/组别）")},
+        {K_LINEUP_META2, QStringLiteral("出战表 · 木牌第二行（三局版型）")},
+        {K_LINEUP_NAME, QStringLiteral("出战表 · 选手姓名")},
     };
     return list;
 }
@@ -568,6 +571,9 @@ QMap<QString, StyleCfg> defaultStyles()
     S(K_FRANK, 22, false, QStringLiteral("#000000"), 0, QStringLiteral("#000000"));
     S(K_FNAME, 21, false, QStringLiteral("#000000"), 0, QStringLiteral("#000000"));
     S(K_FPOINTS, 21, false, QStringLiteral("#000000"), 0, QStringLiteral("#000000"));
+    S(K_LINEUP_META1, 36, true, QStringLiteral("#FFE5B7"), 3, QStringLiteral("#4B2213"));
+    S(K_LINEUP_META2, 30, true, QStringLiteral("#FFE5B7"), 3, QStringLiteral("#4B2213"));
+    S(K_LINEUP_NAME, 43, true, QStringLiteral("#FDF5E5"), 0, QStringLiteral("#4B2213"));
     return d;
 }
 
@@ -653,6 +659,49 @@ QImage renderFaction(const QString& basePath, const QVector<FactionGroup>& group
     drawFactionTable(p, m, groups, styles, grid);
     if (drawMeta)
         drawMetaLine(p, line1, styles[K_FMETA], W, H, 1080.0, 2199.0, DEF_FMETA, regionOf(regions, R_FMETA), m.S);
+    p.end();
+    return bmp;
+}
+
+QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool drawMeta,
+                    const QMap<QString, StyleCfg>& stylesIn, bool includePhotos)
+{
+    const QMap<QString, StyleCfg> styles = mergeStyles(stylesIn);
+    const QImage src = loadBitmap(basePath);
+    if (src.width() != 1080 || src.height() != 2191)
+        throw ZbError(QStringLiteral("出战表底图尺寸应为 1080×2191（当前 %1×%2）").arg(src.width()).arg(src.height()));
+    QImage bmp(src.size(), QImage::Format_ARGB32_Premultiplied);
+    bmp.fill(Qt::transparent);
+    QPainter p(&bmp);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    p.drawImage(0, 0, src);
+    if (drawMeta)
+    {
+        QPointF c1 = Lineup::metaCenter(1), c2 = Lineup::metaCenter(2);
+        TextDraw::draw(p, data.line1, styles[K_LINEUP_META1], c1.x(), c1.y(), QStringLiteral("mm"), 800.0, 1.0);
+        TextDraw::draw(p, data.line2, styles[K_LINEUP_META2], c2.x(), c2.y(), QStringLiteral("mm"), 820.0, 1.0);
+    }
+    const int n = qMin(data.photos.size(), Lineup::kSlots);
+    for (int i = 0; i < n; ++i)
+    {
+        const LineupPhoto& ph = data.photos[i];
+        const QImage& logo = data.logos.value(i);
+        if (!logo.isNull())
+        {
+            QPointF tl = Lineup::logoTopLeft(i);
+            QSizeF sz = Lineup::logoSize(logo.size());
+            p.save();
+            p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            p.drawImage(QRectF(tl, sz), logo);
+            p.restore();
+        }
+        QPointF c = Lineup::labelCenter(i);
+        TextDraw::draw(p, ph.name, styles[K_LINEUP_NAME], c.x(), c.y(), QStringLiteral("mm"), 210.0, 1.0);
+    }
+    if (includePhotos)
+        for (int i = 0; i < n; ++i) Lineup::drawPhoto(p, data.photos[i]);
     p.end();
     return bmp;
 }

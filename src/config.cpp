@@ -104,6 +104,34 @@ GridLineCfg gridLineFromJson(const QJsonObject& o, const GridLineCfg& def)
     g.bold = jbool(o, "bold", def.bold);
     return g;
 }
+
+QJsonObject lineupPhotoToJson(const LineupPhotoCfg& p)
+{
+    QJsonObject o;
+    o.insert("x", p.x);
+    o.insert("y", p.y);
+    o.insert("scale", p.scale);
+    o.insert("crop_x", p.crop_x);
+    o.insert("crop_y", p.crop_y);
+    o.insert("crop_w", p.crop_w);
+    o.insert("crop_h", p.crop_h);
+    return o;
+}
+
+LineupPhotoCfg lineupPhotoFromJson(const QJsonObject& o)
+{
+    LineupPhotoCfg p;
+    p.x = jnum(o, "x", 0);
+    p.y = jnum(o, "y", 0);
+    p.scale = jnum(o, "scale", 1.0);
+    if (p.scale < 0.05) p.scale = 0.05;
+    if (p.scale > 8.0) p.scale = 8.0;
+    p.crop_x = qBound(0.0, jnum(o, "crop_x", 0.0), 1.0);
+    p.crop_y = qBound(0.0, jnum(o, "crop_y", 0.0), 1.0);
+    p.crop_w = qBound(0.01, jnum(o, "crop_w", 1.0), 1.0 - p.crop_x);
+    p.crop_h = qBound(0.01, jnum(o, "crop_h", 1.0), 1.0 - p.crop_y);
+    return p;
+}
 } // namespace
 
 namespace ConfigStore
@@ -238,6 +266,28 @@ Config load(const QString& path, const QString& appDir)
         if (c.grid.header_bg.trimmed().isEmpty()) c.grid.header_bg = gdef.header_bg;
         c.grid.show = jbool(go, "show", true);
     }
+    // lineup（出战表；旧配置缺失时使用默认）
+    c.lineup = LineupCfg();
+    if (o.value("lineup").isObject())
+    {
+        QJsonObject lo = o.value("lineup").toObject();
+        c.lineup.base_plain = jstr(lo, "base_plain", "");
+        c.lineup.base_feed = jstr(lo, "base_feed", "");
+        c.lineup.photo_dir = jstr(lo, "photo_dir", "");
+        c.lineup.photo_suffix = jstr(lo, "photo_suffix", "-彩");
+        c.lineup.output_dir = jstr(lo, "output_dir", "");
+        c.lineup.use_feed = jbool(lo, "use_feed", false);
+        c.lineup.make_feed = jbool(lo, "make_feed", true);
+        if (lo.value("photos").isObject())
+        {
+            QJsonObject po = lo.value("photos").toObject();
+            for (auto it = po.constBegin(); it != po.constEnd(); ++it)
+            {
+                if (it.value().isObject())
+                    c.lineup.photos.insert(it.key(), lineupPhotoFromJson(it.value().toObject()));
+            }
+        }
+    }
     return c;
 }
 
@@ -318,6 +368,21 @@ bool save(const Config& c, const QString& path)
         o.insert("header_bg", c.grid.header_bg);
         o.insert("show", c.grid.show);
         root.insert("grid", o);
+    }
+    {
+        QJsonObject o;
+        o.insert("base_plain", c.lineup.base_plain);
+        o.insert("base_feed", c.lineup.base_feed);
+        o.insert("photo_dir", c.lineup.photo_dir);
+        o.insert("photo_suffix", c.lineup.photo_suffix);
+        o.insert("output_dir", c.lineup.output_dir);
+        o.insert("use_feed", c.lineup.use_feed);
+        o.insert("make_feed", c.lineup.make_feed);
+        QJsonObject po;
+        for (auto it = c.lineup.photos.constBegin(); it != c.lineup.photos.constEnd(); ++it)
+            po.insert(it.key(), lineupPhotoToJson(it.value()));
+        o.insert("photos", po);
+        root.insert("lineup", o);
     }
 
     QSaveFile f(path);

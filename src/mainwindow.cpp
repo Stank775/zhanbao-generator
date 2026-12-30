@@ -117,7 +117,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         QStringLiteral("彩蛋+1 mvp+2"), QStringLiteral("14.5"),
         QStringLiteral("12月29日 常规赛"), QStringLiteral("名次"), QStringLiteral("A组"),
         QStringLiteral("（第十二天）"), QStringLiteral("三"), QStringLiteral("疯狂星期天"),
-        QStringLiteral("142.5")};
+        QStringLiteral("142.5"),
+        QStringLiteral("12月31日 20:00 常规赛 第二十八轮 AB组"),
+        QStringLiteral("第一局：预女猎白 第二局：狼美人骑士 第三局：梦魇守卫"),
+        QStringLiteral("费费FAY")};
 
     setWindowTitle(QStringLiteral(ZB_APP_NAME) + QStringLiteral(" ") + QStringLiteral(ZB_APP_VERSION_TAG));
     setWindowIcon(QIcon(QDir(m_appDir).filePath(QStringLiteral("图标.ico"))));
@@ -147,6 +150,22 @@ QString MainWindow::firstExisting(const QStringList& names) const
     {
         QString p = QDir(m_appDir).filePath(n);
         if (QFile::exists(p)) return p;
+    }
+    return QString();
+}
+
+// 先在程序目录找，再在工作区（程序目录的上一级）找；用于本机放在工作区根目录的出战表素材
+QString MainWindow::firstExistingUp(const QStringList& names, bool wantDir) const
+{
+    QStringList roots;
+    roots << m_appDir << QDir::cleanPath(QDir(m_appDir).absoluteFilePath(QStringLiteral("..")));
+    for (const QString& root : roots)
+    {
+        for (const QString& n : names)
+        {
+            QFileInfo fi(QDir(root).filePath(n));
+            if (wantDir ? fi.isDir() : fi.isFile()) return QDir::cleanPath(fi.absoluteFilePath());
+        }
     }
     return QString();
 }
@@ -256,6 +275,17 @@ void MainWindow::ensureDefaults()
     }
     if (m_cfg.view.selected_region.isEmpty())
         m_cfg.view.selected_region = Renderer::R_PTABLE;
+
+    // ---------- 出战表（资源为私有文件，默认在程序目录或工作区根目录探测；不随分发包） ----------
+    if (m_cfg.lineup.base_plain.isEmpty() || !QFile::exists(m_cfg.lineup.base_plain))
+        m_cfg.lineup.base_plain = firstExistingUp({QStringLiteral("出战表-底图.png")}, false);
+    if (m_cfg.lineup.base_feed.isEmpty() || !QFile::exists(m_cfg.lineup.base_feed))
+        m_cfg.lineup.base_feed = firstExistingUp({QStringLiteral("出战表-底图-投食.png")}, false);
+    if (m_cfg.lineup.photo_dir.isEmpty() || !QDir(m_cfg.lineup.photo_dir).exists())
+        m_cfg.lineup.photo_dir = firstExistingUp({QStringLiteral("选手定妆照")}, true);
+    if (m_cfg.lineup.output_dir.trimmed().isEmpty())
+        m_cfg.lineup.output_dir = m_cfg.outputs.personal_dir.trimmed().isEmpty()
+            ? QDir(m_appDir).filePath(QStringLiteral("输出")) : m_cfg.outputs.personal_dir;
 }
 
 // ============================================================ UI 构建
@@ -315,7 +345,7 @@ void MainWindow::buildUi()
         lblSub->setFont(f);
         lblSub->setStyleSheet(QStringLiteral("color: #BFE8E1;"));
     }
-    QLabel* lblTag = new QLabel(QStringLiteral("实时预览 · 区域框选 · 分区文字样式 · 网格定制 · Qt"), header);
+    QLabel* lblTag = new QLabel(QStringLiteral("实时预览 · 区域框选 · 分区文字样式 · 网格定制 · 出战表 · Qt"), header);
     {
         QFont f = lblTag->font();
         f.setPointSizeF(8.5);
@@ -353,6 +383,7 @@ void MainWindow::buildUi()
     m_tabs->addTab(wrapPage(buildGridPage()), QStringLiteral("网格"));
     m_tabs->addTab(wrapPage(buildLogoPage()), QStringLiteral("Logo/输出"));
     m_tabs->addTab(wrapPage(buildRegionPage()), QStringLiteral("区域"));
+    m_tabs->addTab(wrapPage(buildLineupPage()), QStringLiteral("出战表"));
 
     // 右侧预览
     QWidget* right = new QWidget(content);
@@ -367,6 +398,7 @@ void MainWindow::buildUi()
     t1->setContentsMargins(0, 0, 0, 0);
     m_rbPersonal = new QRadioButton(QStringLiteral("个人积分"), toolbar1);
     m_rbFaction = new QRadioButton(QStringLiteral("门派积分"), toolbar1);
+    m_rbLineup = new QRadioButton(QStringLiteral("出战表"), toolbar1);
     m_rbPersonal->setChecked(true);
     m_chkAutoRefresh = new QCheckBox(QStringLiteral("自动刷新"), toolbar1);
     m_chkAutoRefresh->setChecked(true);
@@ -374,6 +406,7 @@ void MainWindow::buildUi()
     m_btnRefresh->setMinimumWidth(82);
     t1->addWidget(m_rbPersonal);
     t1->addWidget(m_rbFaction);
+    t1->addWidget(m_rbLineup);
     t1->addWidget(m_chkAutoRefresh);
     t1->addWidget(m_btnRefresh);
     t1->addStretch(1);
@@ -892,6 +925,167 @@ QWidget* MainWindow::buildRegionPage()
     return page;
 }
 
+QWidget* MainWindow::buildLineupPage()
+{
+    QWidget* page = new QWidget();
+    QVBoxLayout* v = new QVBoxLayout(page);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(8);
+
+    auto rowLabel = [](const QString& text) {
+        QLabel* l = makeLabel(text);
+        l->setFixedWidth(124);
+        return l;
+    };
+
+    // ---------- 底图 / 照片目录 / 输出 ----------
+    CardWidget* cRes = new CardWidget(QStringLiteral("出战表底图与照片目录"), page);
+    {
+        QHBoxLayout* h1 = row();
+        m_edLpBasePlain = makeEdit();
+        QPushButton* b1 = makeBtn(QStringLiteral("浏览")); b1->setFixedWidth(56);
+        h1->addWidget(rowLabel(QStringLiteral("无投食二维码底图")));
+        h1->addWidget(m_edLpBasePlain, 1);
+        h1->addWidget(b1);
+        cRes->body->addLayout(h1);
+        connect(b1, &QPushButton::clicked, this, [this]() {
+            browseFile(m_edLpBasePlain, QStringLiteral("选择出战表底图（无投食二维码）"), QStringLiteral("PNG 图片 (*.png);;所有文件 (*)"));
+        });
+
+        QHBoxLayout* h2 = row();
+        m_edLpBaseFeed = makeEdit();
+        QPushButton* b2 = makeBtn(QStringLiteral("浏览")); b2->setFixedWidth(56);
+        h2->addWidget(rowLabel(QStringLiteral("带投食二维码底图")));
+        h2->addWidget(m_edLpBaseFeed, 1);
+        h2->addWidget(b2);
+        cRes->body->addLayout(h2);
+        connect(b2, &QPushButton::clicked, this, [this]() {
+            browseFile(m_edLpBaseFeed, QStringLiteral("选择出战表底图（带投食二维码）"), QStringLiteral("PNG 图片 (*.png);;所有文件 (*)"));
+        });
+
+        QHBoxLayout* h3 = row();
+        m_edLpPhotoDir = makeEdit();
+        QPushButton* b3 = makeBtn(QStringLiteral("选择")); b3->setFixedWidth(56);
+        h3->addWidget(rowLabel(QStringLiteral("照片索引目录")));
+        h3->addWidget(m_edLpPhotoDir, 1);
+        h3->addWidget(b3);
+        cRes->body->addLayout(h3);
+        connect(b3, &QPushButton::clicked, this, [this]() {
+            browseFolder(m_edLpPhotoDir, QStringLiteral("选择选手照片文件夹"));
+        });
+
+        QHBoxLayout* h4 = row();
+        m_edLpSuffix = makeEdit();
+        m_edLpSuffix->setFixedWidth(80);
+        h4->addWidget(rowLabel(QStringLiteral("照片后缀")));
+        h4->addWidget(m_edLpSuffix);
+        h4->addWidget(makeMuted(QStringLiteral("只索引文件名以此后缀结尾的图片（默认 -彩）"), false));
+        h4->addStretch(1);
+        cRes->body->addLayout(h4);
+
+        QHBoxLayout* h5 = row();
+        m_cbLpBase = new QComboBox();
+        m_cbLpBase->addItem(QStringLiteral("无投食二维码底图"));
+        m_cbLpBase->addItem(QStringLiteral("带投食二维码底图"));
+        m_cbLpBase->setMinimumWidth(180);
+        m_chkLpMakeFeed = new QCheckBox(QStringLiteral("生成时同时输出带投食二维码版本"));
+        h5->addWidget(rowLabel(QStringLiteral("预览/主输出底图")));
+        h5->addWidget(m_cbLpBase);
+        h5->addSpacing(8);
+        h5->addWidget(m_chkLpMakeFeed);
+        h5->addStretch(1);
+        cRes->body->addLayout(h5);
+
+        QHBoxLayout* h6 = row();
+        m_edLpOut = makeEdit();
+        QPushButton* b6 = makeBtn(QStringLiteral("选择")); b6->setFixedWidth(56);
+        m_btnLpOpen = makeBtn(QStringLiteral("打开")); m_btnLpOpen->setFixedWidth(56);
+        h6->addWidget(rowLabel(QStringLiteral("输出目录")));
+        h6->addWidget(m_edLpOut, 1);
+        h6->addWidget(b6);
+        h6->addWidget(m_btnLpOpen);
+        cRes->body->addLayout(h6);
+        connect(b6, &QPushButton::clicked, this, [this]() {
+            browseFolder(m_edLpOut, QStringLiteral("选择出战表输出文件夹"));
+        });
+
+        cRes->body->addWidget(makeMuted(QStringLiteral(
+            "底图、照片目录、照片后缀与输出目录都可以自行设置并自动保存到 config.json 的 lineup 字段。\n"
+            "底图要求 1080×2191；带投食版底图底部自带投食二维码。这些素材属于私有文件，不随程序分发。")));
+    }
+    v->addWidget(cRes);
+
+    // ---------- 照片调整 ----------
+    CardWidget* cPhoto = new CardWidget(QStringLiteral("选手照片调整（在右侧预览中操作）"), page);
+    {
+        QHBoxLayout* h1 = row();
+        m_cbLpPhoto = new QComboBox();
+        h1->addWidget(rowLabel(QStringLiteral("当前照片")));
+        h1->addWidget(m_cbLpPhoto, 1);
+        cPhoto->body->addLayout(h1);
+
+        QHBoxLayout* h2 = row();
+        m_spLpX = makeSpin(0, 2000, 0); m_spLpX->setFixedWidth(76);
+        m_spLpY = makeSpin(0, 3000, 0); m_spLpY->setFixedWidth(76);
+        m_spLpScale = makeSpin(10, 800, 100); m_spLpScale->setFixedWidth(76);
+        h2->addWidget(makeLabel(QStringLiteral("X")));
+        h2->addWidget(m_spLpX);
+        h2->addSpacing(6);
+        h2->addWidget(makeLabel(QStringLiteral("Y")));
+        h2->addWidget(m_spLpY);
+        h2->addSpacing(6);
+        h2->addWidget(makeLabel(QStringLiteral("缩放")));
+        h2->addWidget(m_spLpScale);
+        h2->addWidget(makeLabel(QStringLiteral("%")));
+        h2->addStretch(1);
+        cPhoto->body->addLayout(h2);
+
+        QHBoxLayout* h3 = row();
+        m_btnLpReset = makeBtn(QStringLiteral("恢复默认位置"));
+        m_btnLpClearCrop = makeBtn(QStringLiteral("清除裁切"));
+        m_btnLpResetAll = makeBtn(QStringLiteral("全部恢复默认"));
+        m_btnLpReset->setFixedHeight(30);
+        m_btnLpClearCrop->setFixedHeight(30);
+        m_btnLpResetAll->setFixedHeight(30);
+        h3->addWidget(m_btnLpReset);
+        h3->addWidget(m_btnLpClearCrop);
+        h3->addWidget(m_btnLpResetAll);
+        h3->addStretch(1);
+        cPhoto->body->addLayout(h3);
+
+        m_chkLpCropMode = new QCheckBox(QStringLiteral("裁切模式（在选中照片上拖拽选择保留区域）"));
+        cPhoto->body->addWidget(m_chkLpCropMode);
+        m_lblLpInfo = makeMuted(QStringLiteral("在预览中点击照片，或从上方选择要调整的选手。"), true);
+        cPhoto->body->addWidget(m_lblLpInfo);
+        cPhoto->body->addWidget(makeMuted(QStringLiteral(
+            "选中照片后：左键拖动＝移动；鼠标滚轮＝缩放照片；Ctrl+滚轮＝缩放画布；空白处左键拖动＝平移画布。\n"
+            "勾选「裁切模式」后，在选中的照片上拖拽框选要保留的区域即可裁切。\n"
+            "每个选手的 X、Y、缩放和裁切（crop_x/crop_y/crop_w/crop_h）都会按选手名保存到 config.json 的 lineup.photos。")));
+    }
+    v->addWidget(cPhoto);
+
+    // ---------- 生成 ----------
+    {
+        QHBoxLayout* h = row();
+        m_btnLpGen = makeBtn(QStringLiteral("生成出战表"), true);
+        m_btnLpGen->setFixedHeight(36);
+        m_btnLpGen->setMinimumWidth(130);
+        QPushButton* btnOpen = makeBtn(QStringLiteral("打开输出"));
+        btnOpen->setFixedHeight(32);
+        btnOpen->setMinimumWidth(100);
+        h->addWidget(m_btnLpGen);
+        h->addWidget(btnOpen);
+        h->addStretch(1);
+        v->addLayout(h);
+        connect(btnOpen, &QPushButton::clicked, this, [this]() { openLineupOutDir(); });
+    }
+    v->addWidget(makeMuted(QStringLiteral(
+        "出战表 1–12 号按「内容」页当日积分表的选手行顺序排列（超过 12 人只取前 12 位）；门派与 logo 由选手名单.xlsx 匹配；"
+        "照片按选手名匹配（忽略大小写、空白与变体符）。选手顺序与照片/logo 缺失情况会显示在底部状态栏。")));
+    v->addStretch(1);
+    return page;
+}
+
 // ============================================================ 加载配置到界面
 void MainWindow::loadCfgToUi()
 {
@@ -960,6 +1154,7 @@ void MainWindow::loadCfgToUi()
     loadStyleToUi();
     loadGeoToUi();
     loadGridToUi();
+    loadLineupUi();
 }
 
 void MainWindow::loadLogoIndivUi()
@@ -1041,6 +1236,87 @@ void MainWindow::loadGridToUi()
     setLine(m_btnGridHeaderSepColor, m_spGridHeaderSepW, m_cbGridHeaderSepStyle, m_chkGridHeaderSepBold, m_cfg.grid.header_sep);
     Ui::styleColorButton(m_btnGridHeaderBg, TextDraw::parseColor(m_cfg.grid.header_bg, QColor(Qt::black)));
     m_suppressGrid = false;
+}
+
+void MainWindow::loadLineupUi()
+{
+    m_suppressLineup = true;
+    m_edLpBasePlain->setText(m_cfg.lineup.base_plain);
+    m_edLpBaseFeed->setText(m_cfg.lineup.base_feed);
+    m_edLpPhotoDir->setText(m_cfg.lineup.photo_dir);
+    m_edLpSuffix->setText(m_cfg.lineup.photo_suffix);
+    m_edLpOut->setText(m_cfg.lineup.output_dir);
+    m_cbLpBase->setCurrentIndex(m_cfg.lineup.use_feed ? 1 : 0);
+    m_chkLpMakeFeed->setChecked(m_cfg.lineup.make_feed);
+    m_chkLpCropMode->setChecked(false);
+    m_suppressLineup = false;
+    m_preview->setLineupCropMode(false);
+
+    // 先用当日积分表的选手名填充下拉框（真正生成预览后会用带照片信息的列表刷新）
+    if (m_cbLpPhoto)
+    {
+        m_suppressLineup = true;
+        m_cbLpPhoto->clear();
+        try
+        {
+            if (!m_cfg.files.daily.isEmpty() && QFile::exists(m_cfg.files.daily))
+            {
+                QStringList names = ReportData::parseDailyParticipantNames(m_cfg.files.daily);
+                for (int i = 0; i < names.size() && i < Lineup::kSlots; ++i)
+                    m_cbLpPhoto->addItem(QStringLiteral("%1. %2").arg(i + 1).arg(names.at(i)));
+            }
+        }
+        catch (...) {}
+        m_suppressLineup = false;
+    }
+    loadLineupPhotoUi();
+}
+
+void MainWindow::loadLineupPhotoUi()
+{
+    if (!m_lblLpInfo) return;
+    m_suppressLineup = true;
+    bool ok = m_lineupSelected >= 0 && m_lineupSelected < m_lineupPhotos.size();
+    m_spLpX->setEnabled(ok);
+    m_spLpY->setEnabled(ok);
+    m_spLpScale->setEnabled(ok);
+    m_btnLpReset->setEnabled(ok);
+    m_btnLpClearCrop->setEnabled(ok);
+    if (ok)
+    {
+        const LineupPhoto& p = m_lineupPhotos.at(m_lineupSelected);
+        m_spLpX->setValue(qBound(0, int(std::lround(p.x)), 2000));
+        m_spLpY->setValue(qBound(0, int(std::lround(p.y)), 3000));
+        m_spLpScale->setValue(qBound(10, int(std::lround(p.scale * 100.0)), 800));
+        QRectF sr = Lineup::sourceRect(p);
+        m_lblLpInfo->setText(QStringLiteral("第 %1 位：%2  |  照片：%3  |  源图裁切：X=%4 Y=%5 宽=%6 高=%7  |  已保存调整：%8")
+                                 .arg(m_lineupSelected + 1).arg(p.name)
+                                 .arg(p.photoPath.isEmpty() ? QStringLiteral("缺失") : QFileInfo(p.photoPath).fileName())
+                                 .arg(qRound(sr.x())).arg(qRound(sr.y())).arg(qRound(sr.width())).arg(qRound(sr.height()))
+                                 .arg(p.overridden ? QStringLiteral("是") : QStringLiteral("否（默认位置）")));
+    }
+    else
+    {
+        m_lblLpInfo->setText(QStringLiteral("在预览中点击照片，或从上方选择要调整的选手。"));
+    }
+    m_suppressLineup = false;
+}
+
+void MainWindow::refreshLineupPhotoCombo()
+{
+    if (!m_cbLpPhoto) return;
+    m_suppressLineup = true;
+    m_cbLpPhoto->clear();
+    for (int i = 0; i < m_lineupPhotos.size(); ++i)
+    {
+        const LineupPhoto& p = m_lineupPhotos.at(i);
+        m_cbLpPhoto->addItem(QStringLiteral("%1. %2%3").arg(i + 1).arg(p.name)
+                                 .arg(p.photoPath.isEmpty() ? QStringLiteral("（无照片）") : QString()));
+    }
+    if (m_lineupSelected >= 0 && m_lineupSelected < m_cbLpPhoto->count())
+        m_cbLpPhoto->setCurrentIndex(m_lineupSelected);
+    m_suppressLineup = false;
+    loadLineupPhotoUi();
 }
 
 // ============================================================ 事件绑定
@@ -1183,9 +1459,62 @@ void MainWindow::attachEvents()
     connect(m_btnRegionApply, &QPushButton::clicked, this, [this]() { applyGeoFromUi(); });
     connect(m_btnRegionReset, &QPushButton::clicked, this, [this]() { resetCurrentGeo(); });
 
+    // 出战表
+    {
+        auto bindLineupEdit = [this](QLineEdit* ed, QString* target, bool rebuildPreview) {
+            connect(ed, &QLineEdit::textChanged, this, [this, ed, target, rebuildPreview](const QString&) {
+                if (m_loading || m_suppressLineup) return;
+                *target = ed->text().trimmed();
+                if (rebuildPreview && m_rbLineup->isChecked()) schedulePreviewForce();
+                scheduleSave();
+            });
+        };
+        bindLineupEdit(m_edLpBasePlain, &m_cfg.lineup.base_plain, true);
+        bindLineupEdit(m_edLpBaseFeed, &m_cfg.lineup.base_feed, true);
+        bindLineupEdit(m_edLpPhotoDir, &m_cfg.lineup.photo_dir, true);
+        bindLineupEdit(m_edLpSuffix, &m_cfg.lineup.photo_suffix, true);
+        bindLineupEdit(m_edLpOut, &m_cfg.lineup.output_dir, false);
+
+        connect(m_cbLpBase, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
+            if (m_loading || m_suppressLineup) return;
+            m_cfg.lineup.use_feed = (idx == 1);
+            if (m_rbLineup->isChecked()) schedulePreviewForce();
+            scheduleSave();
+        });
+        connect(m_chkLpMakeFeed, &QCheckBox::toggled, this, [this](bool on) {
+            if (m_loading || m_suppressLineup) return;
+            m_cfg.lineup.make_feed = on;
+            scheduleSave();
+        });
+        connect(m_chkLpCropMode, &QCheckBox::toggled, this, [this](bool on) {
+            if (m_loading || m_suppressLineup) return;
+            m_preview->setLineupCropMode(on);
+        });
+        connect(m_cbLpPhoto, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
+            if (m_loading || m_suppressLineup || idx < 0) return;
+            m_lineupSelected = idx;
+            m_preview->setSelectedPhoto(idx);
+            loadLineupPhotoUi();
+        });
+        connect(m_spLpX, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { applyLineupPhotoFromUi(); });
+        connect(m_spLpY, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { applyLineupPhotoFromUi(); });
+        connect(m_spLpScale, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { applyLineupPhotoFromUi(); });
+        connect(m_btnLpReset, &QPushButton::clicked, this, [this]() { resetSelectedPhoto(); });
+        connect(m_btnLpClearCrop, &QPushButton::clicked, this, [this]() { clearSelectedCrop(); });
+        connect(m_btnLpResetAll, &QPushButton::clicked, this, [this]() { resetAllPhotos(); });
+        connect(m_btnLpGen, &QPushButton::clicked, this, [this]() { generateLineup(); });
+        connect(m_btnLpOpen, &QPushButton::clicked, this, [this]() { openLineupOutDir(); });
+        connect(m_preview, &PreviewWidget::lineupPhotoSelected, this, [this](int idx) { onLineupPhotoSelected(idx); });
+        connect(m_preview, &PreviewWidget::lineupPhotoChanged, this,
+                [this](int idx, double x, double y, double scale, double cx, double cy, double cw, double ch) {
+                    onLineupPhotoChanged(idx, x, y, scale, cx, cy, cw, ch);
+                });
+    }
+
     // 预览工具条
     connect(m_rbPersonal, &QRadioButton::toggled, this, [this](bool) { if (!m_loading) schedulePreviewForce(); });
     connect(m_rbFaction, &QRadioButton::toggled, this, [this](bool) { if (!m_loading) schedulePreviewForce(); });
+    connect(m_rbLineup, &QRadioButton::toggled, this, [this](bool) { if (!m_loading) schedulePreviewForce(); });
     connect(m_chkAutoRefresh, &QCheckBox::toggled, this, [this](bool on) {
         if (m_loading) return;
         m_cfg.view.auto_refresh = on;
@@ -1530,6 +1859,116 @@ QHash<QString, RosterEntry> MainWindow::getRoster()
     return m_cRoster;
 }
 
+void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupPhoto>& photos,
+                                 QVector<QImage>& logos, QStringList& warnings)
+{
+    photos.clear();
+    logos.clear();
+    warnings.clear();
+    if (m_cfg.files.daily.isEmpty() || !QFile::exists(m_cfg.files.daily))
+        throw ZbError(QStringLiteral("找不到当日积分表（出战表需要其中的参战选手）：") + m_cfg.files.daily);
+    QStringList names = ReportData::parseDailyParticipantNames(m_cfg.files.daily);
+    if (names.isEmpty())
+        throw ZbError(QStringLiteral("当日积分表中没有找到参战选手"));
+    if (names.size() > Lineup::kSlots)
+    {
+        warnings << QStringLiteral("当日积分表选手有 %1 人，出战表只取前 %2 位").arg(names.size()).arg(Lineup::kSlots);
+        names = names.mid(0, Lineup::kSlots);
+    }
+    else if (names.size() < Lineup::kSlots)
+    {
+        warnings << QStringLiteral("当日积分表选手只有 %1 人（底图有 %2 个位置）").arg(names.size()).arg(Lineup::kSlots);
+    }
+
+    QString l1, l2, fline;
+    composeLines(l1, l2, fline);
+    line1 = l1;
+    line2 = l2;
+
+    QHash<QString, RosterEntry> roster = getRoster();
+    QHash<QString, QString> logoIndex = ReportData::buildLogoIndex(m_logoDir);
+    QHash<QString, QString> photoIndex = Lineup::buildPhotoIndex(m_cfg.lineup.photo_dir, m_cfg.lineup.photo_suffix);
+
+    QStringList missingPhoto, missingRoster, missingLogo;
+    for (int i = 0; i < names.size(); ++i)
+    {
+        LineupPhoto ph;
+        ph.name = names.at(i).trimmed();
+        ph.key = ReportData::norm(ph.name);
+
+        const RosterEntry* re = nullptr;
+        auto rit = roster.constFind(ph.key);
+        if (rit != roster.constEnd()) re = &rit.value();
+        else missingRoster << ph.name;
+
+        // 照片：按选手名匹配（忽略大小写/空白/变体符）；找不到时用名单里的规范名再试一次
+        QString photoPath;
+        auto pit = photoIndex.constFind(ph.key);
+        if (pit != photoIndex.constEnd()) photoPath = pit.value();
+        else if (re)
+        {
+            auto pit2 = photoIndex.constFind(ReportData::norm(re->name));
+            if (pit2 != photoIndex.constEnd()) photoPath = pit2.value();
+        }
+        if (!photoPath.isEmpty())
+        {
+            QImage img(photoPath);
+            if (!img.isNull())
+            {
+                ph.photoPath = photoPath;
+                ph.image = img.convertToFormat(QImage::Format_ARGB32);
+            }
+        }
+        if (ph.image.isNull()) missingPhoto << ph.name;
+
+        // 门派 logo：名单里的门派 → 门派logo 目录
+        QString faction = re ? re->faction : QString();
+        QImage logo;
+        if (!faction.isEmpty())
+        {
+            QString lp = logoIndex.value(ReportData::norm(faction));
+            if (!lp.isEmpty())
+            {
+                QImage li(lp);
+                if (!li.isNull()) logo = li.convertToFormat(QImage::Format_ARGB32);
+            }
+            if (logo.isNull()) missingLogo << faction;
+        }
+        logos.append(logo);
+
+        // 默认位置：本槽位居中、底边在姓名木牌上方 22px；若配置里保存过该选手的调整则覆盖
+        QSize src = ph.image.isNull() ? QSize(240, 261) : ph.image.size();
+        QRectF dr = Lineup::defaultPhotoRect(i, src);
+        ph.x = dr.x();
+        ph.y = dr.y();
+        ph.scale = 1.0;
+        ph.cropX = 0; ph.cropY = 0; ph.cropW = 1.0; ph.cropH = 1.0;
+        auto oit = m_cfg.lineup.photos.constFind(ph.key);
+        if (oit != m_cfg.lineup.photos.constEnd())
+        {
+            const LineupPhotoCfg& c = oit.value();
+            ph.x = c.x; ph.y = c.y; ph.scale = c.scale;
+            ph.cropX = c.crop_x; ph.cropY = c.crop_y; ph.cropW = c.crop_w; ph.cropH = c.crop_h;
+            ph.overridden = true;
+        }
+        photos.append(ph);
+    }
+    if (!missingRoster.isEmpty())
+        warnings << QStringLiteral("选手名单中未匹配：") + missingRoster.join(QStringLiteral("、"));
+    if (!missingPhoto.isEmpty())
+        warnings << QStringLiteral("缺少定妆照（后缀 %1）：").arg(m_cfg.lineup.photo_suffix) + missingPhoto.join(QStringLiteral("、"));
+    if (!missingLogo.isEmpty())
+        warnings << QStringLiteral("缺少门派logo：") + missingLogo.join(QStringLiteral("、"));
+}
+
+QString MainWindow::lineupOutputDir() const
+{
+    QString d = m_cfg.lineup.output_dir.trimmed();
+    if (d.isEmpty()) d = m_cfg.outputs.personal_dir.trimmed();
+    if (d.isEmpty()) d = QDir(m_appDir).filePath(QStringLiteral("输出"));
+    return d;
+}
+
 void MainWindow::composeLines(QString& line1, QString& line2, QString& fline) const
 {
     QStringList parts;
@@ -1563,6 +2002,8 @@ void MainWindow::updatePreviewNow()
         composeLines(line1, line2, fline);
         if (m_rbPersonal->isChecked())
         {
+            m_preview->setLineupMode(false);
+            m_preview->setLineupPhotos(QVector<LineupPhoto>());
             if (m_cfg.files.base_personal.isEmpty() || !QFile::exists(m_cfg.files.base_personal))
                 throw ZbError(QStringLiteral("找不到个人积分底图"));
             QVector<Player> ps = getPlayers();
@@ -1574,8 +2015,10 @@ void MainWindow::updatePreviewNow()
             assignPreview(img);
             setStatus(QStringLiteral("预览已更新（个人积分，%1 人，按总分降序）").arg(ps.size()));
         }
-        else
+        else if (m_rbFaction->isChecked())
         {
+            m_preview->setLineupMode(false);
+            m_preview->setLineupPhotos(QVector<LineupPhoto>());
             if (m_cfg.files.base_faction.isEmpty() || !QFile::exists(m_cfg.files.base_faction))
                 throw ZbError(QStringLiteral("找不到门派积分底图"));
             QVector<FactionGroup> groups = getGroups();
@@ -1583,6 +2026,40 @@ void MainWindow::updatePreviewNow()
                                                  m_cfg.options.draw_meta, m_cfg.styles, m_cfg.regions, m_cfg.grid);
             assignPreview(img);
             setStatus(QStringLiteral("预览已更新（门派积分，%1 个组）").arg(groups.size()));
+        }
+        else // 出战表
+        {
+            QString basePath = m_cfg.lineup.use_feed ? m_cfg.lineup.base_feed : m_cfg.lineup.base_plain;
+            if (basePath.isEmpty() || !QFile::exists(basePath))
+                throw ZbError(QStringLiteral("找不到出战表底图：") + basePath);
+            QString l1, l2;
+            QVector<LineupPhoto> photos;
+            QVector<QImage> logos;
+            QStringList warnings;
+            buildLineupData(l1, l2, photos, logos, warnings);
+            LineupRenderData data;
+            data.line1 = l1;
+            data.line2 = l2;
+            data.photos = photos;
+            data.logos = logos;
+            // 预览背景不含照片，照片由预览控件按坐标/缩放/裁切实时叠加，方便拖动/缩放/裁切
+            QImage img = Renderer::renderLineup(basePath, data, m_cfg.options.draw_meta, m_cfg.styles, false);
+            m_lineupPhotos = photos;
+            m_lineupLogos = logos;
+            if (m_lineupSelected < 0 && !m_lineupPhotos.isEmpty()) m_lineupSelected = 0;
+            if (m_lineupSelected >= m_lineupPhotos.size()) m_lineupSelected = -1;
+            m_preview->setLineupMode(true);
+            m_preview->setLineupPhotos(m_lineupPhotos);
+            m_preview->setSelectedPhoto(m_lineupSelected);
+            m_preview->setImage(img, m_cfg.view.zoom, m_cfg.view.panx, m_cfg.view.pany);
+            refreshLineupPhotoCombo();
+            updateZoomLabel();
+            int withPhoto = 0;
+            for (const LineupPhoto& ph : photos)
+                if (!ph.image.isNull()) ++withPhoto;
+            QString st = QStringLiteral("预览已更新（出战表，%1 人；照片 %2/%1）").arg(photos.size()).arg(withPhoto);
+            if (!warnings.isEmpty()) st += QStringLiteral("；") + warnings.join(QStringLiteral("；"));
+            setStatus(st);
         }
     }
     catch (const ZbError& e)
@@ -1655,6 +2132,203 @@ void MainWindow::generate()
         if (!missing.isEmpty())
             msg += QStringLiteral("\n\n注意：以下选手未匹配到门派logo：") + missing.join(QStringLiteral("、"));
         QMessageBox::information(this, QStringLiteral("生成完成"), msg);
+    }
+    catch (const ZbError& e)
+    {
+        QMessageBox::warning(this, QStringLiteral("生成失败"), QStringLiteral("生成失败：") + e.message());
+    }
+    catch (const std::exception& e)
+    {
+        QMessageBox::warning(this, QStringLiteral("生成失败"),
+                             QStringLiteral("生成失败：") + QString::fromLocal8Bit(e.what()));
+    }
+}
+
+// ============================================================ 出战表：照片编辑 / 生成
+void MainWindow::applyLineupPhotoFromUi()
+{
+    if (m_suppressLineup || m_loading) return;
+    if (m_lineupSelected < 0 || m_lineupSelected >= m_lineupPhotos.size()) return;
+    LineupPhoto& p = m_lineupPhotos[m_lineupSelected];
+    if (p.image.isNull()) return;
+    p.x = m_spLpX->value();
+    p.y = m_spLpY->value();
+    p.scale = m_spLpScale->value() / 100.0;
+    p.overridden = true;
+    LineupPhotoCfg c;
+    c.x = p.x; c.y = p.y; c.scale = p.scale;
+    c.crop_x = p.cropX; c.crop_y = p.cropY; c.crop_w = p.cropW; c.crop_h = p.cropH;
+    m_cfg.lineup.photos[p.key] = c;
+    m_preview->setLineupPhotos(m_lineupPhotos);
+    loadLineupPhotoUi();
+    scheduleSave();
+}
+
+void MainWindow::onLineupPhotoSelected(int index)
+{
+    if (index < 0 || index >= m_lineupPhotos.size())
+    {
+        m_lineupSelected = -1;
+        loadLineupPhotoUi();
+        return;
+    }
+    m_lineupSelected = index;
+    m_suppressLineup = true;
+    if (m_cbLpPhoto && index < m_cbLpPhoto->count())
+        m_cbLpPhoto->setCurrentIndex(index);
+    m_suppressLineup = false;
+    loadLineupPhotoUi();
+}
+
+void MainWindow::onLineupPhotoChanged(int index, double x, double y, double scale,
+                                      double cropX, double cropY, double cropW, double cropH)
+{
+    if (index < 0 || index >= m_lineupPhotos.size()) return;
+    LineupPhoto& p = m_lineupPhotos[index];
+    p.x = x; p.y = y; p.scale = scale;
+    p.cropX = cropX; p.cropY = cropY; p.cropW = cropW; p.cropH = cropH;
+    p.overridden = true;
+    LineupPhotoCfg c;
+    c.x = x; c.y = y; c.scale = scale;
+    c.crop_x = cropX; c.crop_y = cropY; c.crop_w = cropW; c.crop_h = cropH;
+    m_cfg.lineup.photos[p.key] = c;
+    if (index == m_lineupSelected) loadLineupPhotoUi();
+    scheduleSave();
+}
+
+void MainWindow::resetSelectedPhoto()
+{
+    if (m_lineupSelected < 0 || m_lineupSelected >= m_lineupPhotos.size()) return;
+    LineupPhoto& p = m_lineupPhotos[m_lineupSelected];
+    QRectF dr = Lineup::defaultPhotoRect(m_lineupSelected, Lineup::sourceSize(p));
+    p.x = dr.x(); p.y = dr.y(); p.scale = 1.0;
+    p.cropX = 0; p.cropY = 0; p.cropW = 1.0; p.cropH = 1.0;
+    p.overridden = false;
+    m_cfg.lineup.photos.remove(p.key);
+    m_preview->setLineupPhotos(m_lineupPhotos);
+    loadLineupPhotoUi();
+    scheduleSave();
+}
+
+void MainWindow::clearSelectedCrop()
+{
+    if (m_lineupSelected < 0 || m_lineupSelected >= m_lineupPhotos.size()) return;
+    LineupPhoto& p = m_lineupPhotos[m_lineupSelected];
+    p.cropX = 0; p.cropY = 0; p.cropW = 1.0; p.cropH = 1.0;
+    p.overridden = true;
+    LineupPhotoCfg c;
+    c.x = p.x; c.y = p.y; c.scale = p.scale;
+    c.crop_x = 0; c.crop_y = 0; c.crop_w = 1.0; c.crop_h = 1.0;
+    m_cfg.lineup.photos[p.key] = c;
+    m_preview->setLineupPhotos(m_lineupPhotos);
+    loadLineupPhotoUi();
+    scheduleSave();
+}
+
+void MainWindow::resetAllPhotos()
+{
+    if (m_cfg.lineup.photos.isEmpty())
+    {
+        setStatus(QStringLiteral("没有需要恢复的照片调整。"));
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("恢复默认"),
+                              QStringLiteral("确定清除全部选手照片的位置、缩放与裁切调整吗？"),
+                              QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
+    m_cfg.lineup.photos.clear();
+    m_lineupSelected = -1;
+    if (m_rbLineup->isChecked())
+    {
+        updatePreviewNow();
+    }
+    else
+    {
+        m_preview->setLineupPhotos(QVector<LineupPhoto>());
+        loadLineupPhotoUi();
+    }
+    scheduleSave();
+}
+
+void MainWindow::openLineupOutDir()
+{
+    QString dir = lineupOutputDir();
+    dir = dir.trimmed();
+    while (dir.startsWith('"')) dir.remove(0, 1);
+    while (dir.endsWith('"')) dir.chop(1);
+    try
+    {
+        if (!QDir().mkpath(dir))
+            throw ZbError(QStringLiteral("无法创建输出目录：") + dir);
+        OutputBrowser dlg(dir, this);
+        dlg.exec();
+    }
+    catch (const ZbError& e)
+    {
+        QMessageBox::warning(this, QStringLiteral("提示"), QStringLiteral("打开失败：") + e.message() + QStringLiteral("\n路径：") + dir);
+    }
+    catch (const std::exception& e)
+    {
+        QMessageBox::warning(this, QStringLiteral("提示"),
+                             QStringLiteral("打开失败：") + QString::fromLocal8Bit(e.what()) + QStringLiteral("\n路径：") + dir);
+    }
+}
+
+void MainWindow::generateLineup()
+{
+    try
+    {
+        QString l1, l2;
+        QVector<LineupPhoto> photos;
+        QVector<QImage> logos;
+        QStringList warnings;
+        buildLineupData(l1, l2, photos, logos, warnings);
+        LineupRenderData data;
+        data.line1 = l1;
+        data.line2 = l2;
+        data.photos = photos;
+        data.logos = logos;
+        QString tag = dateTag(m_cfg.meta.date);
+        if (tag.isEmpty()) tag = fileDateTag(m_cfg.files.daily);
+        QString outDir = lineupOutputDir();
+        if (!QDir().mkpath(outDir))
+            throw ZbError(QStringLiteral("无法创建输出目录：") + outDir);
+
+        struct Variant { QString base; QString file; };
+        QVector<Variant> variants;
+        if (m_cfg.lineup.use_feed)
+        {
+            if (m_cfg.lineup.base_feed.isEmpty() || !QFile::exists(m_cfg.lineup.base_feed))
+                throw ZbError(QStringLiteral("找不到出战表底图（带投食二维码）：") + m_cfg.lineup.base_feed);
+            variants.append(Variant{m_cfg.lineup.base_feed, QStringLiteral("出战表%1-投食.png").arg(tag)});
+        }
+        else
+        {
+            if (m_cfg.lineup.base_plain.isEmpty() || !QFile::exists(m_cfg.lineup.base_plain))
+                throw ZbError(QStringLiteral("找不到出战表底图（无投食二维码）：") + m_cfg.lineup.base_plain);
+            variants.append(Variant{m_cfg.lineup.base_plain, QStringLiteral("出战表%1.png").arg(tag)});
+            if (m_cfg.lineup.make_feed)
+            {
+                if (m_cfg.lineup.base_feed.isEmpty() || !QFile::exists(m_cfg.lineup.base_feed))
+                    warnings << QStringLiteral("未找到带投食二维码底图，已跳过投食版");
+                else
+                    variants.append(Variant{m_cfg.lineup.base_feed, QStringLiteral("出战表%1-投食.png").arg(tag)});
+            }
+        }
+
+        QStringList generated;
+        for (const Variant& v : variants)
+        {
+            QImage img = Renderer::renderLineup(v.base, data, m_cfg.options.draw_meta, m_cfg.styles, true);
+            QString path = QDir(outDir).filePath(v.file);
+            if (!img.save(path, "PNG"))
+                throw ZbError(QStringLiteral("保存图片失败：") + path);
+            generated << QDir::toNativeSeparators(path);
+        }
+        saveCfgNow();
+        setStatus(QStringLiteral("生成完成：出战表 %1（%2 个版本）").arg(tag).arg(generated.size()));
+        QString msg = QStringLiteral("出战表已生成到：\n") + generated.join(QStringLiteral("\n"));
+        if (!warnings.isEmpty()) msg += QStringLiteral("\n\n注意：\n") + warnings.join(QStringLiteral("\n"));
+        QMessageBox::information(this, QStringLiteral("出战表生成完成"), msg);
     }
     catch (const ZbError& e)
     {
