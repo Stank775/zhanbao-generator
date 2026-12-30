@@ -78,6 +78,7 @@ namespace Lineup
     double faceAutoScale(double faceW);                  // 按人脸宽度计算默认缩放
     double alignedFaceY(const LineupPhoto& p, int slot); // 统一脸部高度时的照片 y
     void applyAutoFaceHeight(LineupPhoto& p, int slot);  // 统一脸部高度，并确保人物底部贴住木牌（必要时微调缩放）
+    void applyAutoCenter(LineupPhoto& p, int slot);      // 人物可见内容水平居中到 ID 名条中心
     QImage numberOverlay(const QImage& base);            // 从底图提取 1–12 数字标号，透明图层（画在照片之上）
     QHash<QString, LineupFace> loadFaces(const QString& photoDir); // 读取照片目录下 faces.json
     QPointF logoTopLeft(int slot);

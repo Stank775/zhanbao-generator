@@ -102,6 +102,7 @@ struct LineupCfg
     bool make_feed = true;                   // 生成时同时输出带投食二维码版本
     bool auto_face_size = true;              // 未手动调整的照片按人脸宽度自动统一缩放
     bool auto_face_height = true;            // 人像脸部中心统一到木牌上方固定高度
+    bool auto_center_person = true;          // 人物可见内容水平居中到 ID 名条
     bool auto_logo_size = true;              // 门派 logo 自动统一可见面积并避让人脸
     QString lineup_xlsx;                     // 出战名单表（出战表.xlsx），按出战日期读取选手
     bool custom_meta = false;                // 出战表木牌内容独立于「内容」页

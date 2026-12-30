@@ -40,6 +40,7 @@ struct RosterEntry
 struct LineupRow
 {
     int order = 0;
+    QString id;      // 选手ID（照片文件名去掉后缀，如 ID-彩.png 的 ID）
     QString name;
     QString faction;
 };
@@ -58,6 +59,7 @@ namespace ReportData
     QString dateKey(const QString& text); // 归一化为 "月-日"，支持 2026-12-31 / 12月31日 / 12.31 / Excel 日期序列号
     QVector<FactionGroup> parseFaction(const QString& xlsxPath);
     QHash<QString, RosterEntry> loadRoster(const QString& xlsxPath);
+    QHash<QString, RosterEntry> loadRosterById(const QString& xlsxPath);
     QHash<QString, QString> buildLogoIndex(const QString& logoDir);
     QStringList logoFactionNames(const QString& logoDir);
 }

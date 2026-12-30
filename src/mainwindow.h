@@ -206,6 +206,7 @@ private:
     QCheckBox* m_chkLpCropMode = nullptr;
     QCheckBox* m_chkLpAutoFace = nullptr;
     QCheckBox* m_chkLpAutoHeight = nullptr;
+    QCheckBox* m_chkLpAutoCenter = nullptr;
     QCheckBox* m_chkLpAutoLogo = nullptr;
     QCheckBox* m_chkLpCustomMeta = nullptr;
     QLineEdit* m_edLpMeta1 = nullptr;

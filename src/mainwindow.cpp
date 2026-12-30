@@ -992,9 +992,12 @@ QWidget* MainWindow::buildLineupPage()
             QHBoxLayout* hFace = row();
             m_chkLpAutoFace = new QCheckBox(QStringLiteral("自动统一面部大小"));
             m_chkLpAutoHeight = new QCheckBox(QStringLiteral("统一脸部高度"));
+            m_chkLpAutoCenter = new QCheckBox(QStringLiteral("人物与ID居中"));
             hFace->addWidget(m_chkLpAutoFace);
             hFace->addSpacing(16);
             hFace->addWidget(m_chkLpAutoHeight);
+            hFace->addSpacing(16);
+            hFace->addWidget(m_chkLpAutoCenter);
             hFace->addStretch(1);
             cPhoto->body->addLayout(hFace);
         }
@@ -1007,9 +1010,9 @@ QWidget* MainWindow::buildLineupPage()
         cPhoto->body->addWidget(makeMuted(QStringLiteral(
             "拖动照片：自动吸附木牌上边缘与槽位中线（Alt 暂停）；滚轮缩放照片，Ctrl+滚轮缩放画布，空白处拖动平移。\n"
             "裁切模式：在选中照片上拖拽选择保留区域；照片只在各自槽位内显示，木牌/姓名/logo 在照片上层。\n"
-            "面部大小：所有照片按 faces.json 统一到目标脸宽 72px（78%–200%，开启时缩放锁定）；脸部高度：脸部中心距木牌上边缘 140px，只拉伸脸以下身体补齐底部空白，保证与木牌紧贴（关闭后手动调 Y）。\n"
+            "面部大小：所有照片按 faces.json 统一到目标脸宽 72px（78%–200%，开启时缩放锁定）；脸部高度：脸部中心距木牌上边缘 140px，只拉伸脸以下身体补齐底部空白；人物居中：可见人物水平中心对齐 ID 名条（关闭后手动调 X）。\n"
             "门派 Logo：自动统一可见大小（√面积≈105）并避让人脸；可在「Logo」页整体/单门派缩放。\n"
-            "X/Y/缩放/裁切按选手名保存到 lineup.photos；手动调整优先于自动缩放。")));
+            "X/Y/缩放/裁切按选手名保存到 lineup.photos；关闭对应自动开关后可手动调整。")));
     }
     v->addWidget(cPhoto);
 
@@ -1031,8 +1034,8 @@ QWidget* MainWindow::buildLineupPage()
     }
     v->addWidget(makeMuted(QStringLiteral(
         "出战名单优先读取出战表.xlsx 中与「内容」页日期相同的行（序号 1–12）；表格不存在/没有该日期时回退到当日积分表选手顺序。"
-        "门派与 logo 优先用表格「门派」列，否则用选手名单.xlsx；照片按选手名匹配。\n"
-        "底图、照片目录、照片后缀、输出目录与出战表.xlsx 路径统一在顶部「路径设置」中修改。")));
+        "选手照片按表格「选手ID」匹配（照片文件名 = 选手ID + 照片后缀 + 图片扩展名，默认如 633-彩.png）；选手ID/姓名都匹配不到时回退按选手名。\n"
+        "门派与 logo 优先用表格「门派」列，否则用选手名单.xlsx。底图、选手照片索引目录、照片后缀、输出目录与出战表.xlsx 路径统一在顶部「路径设置」中修改。")));
     v->addStretch(1);
     return page;
 }
@@ -1189,6 +1192,7 @@ void MainWindow::loadLineupUi()
     m_chkLpMakeFeed->setChecked(m_cfg.lineup.make_feed);
     m_chkLpAutoFace->setChecked(m_cfg.lineup.auto_face_size);
     m_chkLpAutoHeight->setChecked(m_cfg.lineup.auto_face_height);
+    m_chkLpAutoCenter->setChecked(m_cfg.lineup.auto_center_person);
     m_chkLpAutoLogo->setChecked(m_cfg.lineup.auto_logo_size);
     m_chkLpCustomMeta->setChecked(m_cfg.lineup.custom_meta);
     m_edLpMeta1->setText(m_cfg.lineup.custom_meta ? m_cfg.lineup.meta1 : QString());
@@ -1241,7 +1245,7 @@ void MainWindow::loadLineupPhotoUi()
     if (!m_lblLpInfo) return;
     m_suppressLineup = true;
     bool ok = m_lineupSelected >= 0 && m_lineupSelected < m_lineupPhotos.size();
-    m_spLpX->setEnabled(ok);
+    m_spLpX->setEnabled(ok && !m_cfg.lineup.auto_center_person);
     m_spLpY->setEnabled(ok && !m_cfg.lineup.auto_face_height);
     m_spLpScale->setEnabled(ok && !m_cfg.lineup.auto_face_size);
     m_btnLpReset->setEnabled(ok);
@@ -1487,6 +1491,13 @@ void MainWindow::attachEvents()
         connect(m_chkLpAutoHeight, &QCheckBox::toggled, this, [this](bool on) {
             if (m_loading || m_suppressLineup) return;
             m_cfg.lineup.auto_face_height = on;
+            loadLineupPhotoUi();
+            if (m_rbLineup->isChecked()) schedulePreviewForce();
+            scheduleSave();
+        });
+        connect(m_chkLpAutoCenter, &QCheckBox::toggled, this, [this](bool on) {
+            if (m_loading || m_suppressLineup) return;
+            m_cfg.lineup.auto_center_person = on;
             loadLineupPhotoUi();
             if (m_rbLineup->isChecked()) schedulePreviewForce();
             scheduleSave();
@@ -1872,13 +1883,13 @@ void MainWindow::openPathSettings()
     section(QStringLiteral("出战表素材"));
     QLineEdit* edLpPlain = addRow(QStringLiteral("出战表底图（无投食）"), m_cfg.lineup.base_plain, false, QStringLiteral("选择出战表底图（无投食二维码）"), pf);
     QLineEdit* edLpFeed = addRow(QStringLiteral("出战表底图（带投食）"), m_cfg.lineup.base_feed, false, QStringLiteral("选择出战表底图（带投食二维码）"), pf);
-    QLineEdit* edPhotoDir = addRow(QStringLiteral("选手照片目录"), m_cfg.lineup.photo_dir, true, QStringLiteral("选择选手照片文件夹"), QString());
+    QLineEdit* edPhotoDir = addRow(QStringLiteral("选手照片索引目录"), m_cfg.lineup.photo_dir, true, QStringLiteral("选择选手照片索引文件夹"), QString());
     QLineEdit* edSuffix = addRow(QStringLiteral("选手照片后缀"), m_cfg.lineup.photo_suffix, false, QString(), QString(), false, true);
     QLineEdit* edLpXlsx = addRow(QStringLiteral("出战名单表（出战表.xlsx）"), m_cfg.lineup.lineup_xlsx, false,
                                  QStringLiteral("选择出战名单表（出战表.xlsx）"), xf, true);
     v->addWidget(makeMuted(QStringLiteral(
         "所有路径与照片后缀统一在这里设置；修改后点击「确定」立即生效并自动保存到 config.json。\n"
-        "出战表.xlsx 按「出战日期」读取选手（序号 1–12）；不填门派时用选手名单.xlsx。文件不存在时程序会回退到当日积分表顺序，并可在这里点「生成模板」。")));
+        "出战表.xlsx 按「出战日期」读取选手ID（序号 1–12），照片按选手ID+后缀在「选手照片索引目录」查找（如 633-彩.png）；姓名/门派可由选手名单.xlsx 补齐。文件不存在时程序回退到当日积分表顺序，并可在这里点「生成模板」。")));
     QDialogButtonBox* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     box->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
     box->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
@@ -1997,7 +2008,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     photos.clear();
     logos.clear();
     warnings.clear();
-    QStringList names, tableFactions;
+    QStringList names, tableFactions, tableIds, tableNames;
     bool usedTable = false;
     QString dateText = m_cfg.meta.date.trimmed();
     if (dateText.isEmpty() && !m_cfg.files.daily.isEmpty()) dateText = fileDateTag(m_cfg.files.daily);
@@ -2010,7 +2021,13 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
             if (!rows.isEmpty())
             {
                 usedTable = true;
-                for (const LineupRow& r : rows) { names << r.name; tableFactions << r.faction; }
+                for (const LineupRow& r : rows)
+                {
+                    tableIds << r.id;
+                    tableNames << r.name;
+                    names << (r.name.isEmpty() ? r.id : r.name);
+                    tableFactions << r.faction;
+                }
             }
             else
                 warnings << QStringLiteral("出战表.xlsx 中没有找到 %1 的出战名单，已改用当日积分表选手顺序").arg(dateText);
@@ -2042,6 +2059,8 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
                                : QStringLiteral("当日积分表选手有 %1 人，出战表只取前 %2 位")).arg(names.size()).arg(Lineup::kSlots);
         names = names.mid(0, Lineup::kSlots);
         if (!tableFactions.isEmpty()) tableFactions = tableFactions.mid(0, Lineup::kSlots);
+        if (!tableIds.isEmpty()) tableIds = tableIds.mid(0, Lineup::kSlots);
+        if (!tableNames.isEmpty()) tableNames = tableNames.mid(0, Lineup::kSlots);
     }
     else if (names.size() < Lineup::kSlots)
     {
@@ -2063,6 +2082,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     }
 
     QHash<QString, RosterEntry> roster = getRoster();
+    QHash<QString, RosterEntry> rosterById = ReportData::loadRosterById(m_cfg.files.roster);
     QHash<QString, QString> logoIndex = ReportData::buildLogoIndex(m_logoDir);
     QHash<QString, QString> photoIndex = Lineup::buildPhotoIndex(m_cfg.lineup.photo_dir, m_cfg.lineup.photo_suffix);
     QHash<QString, LineupFace> faceIndex = Lineup::loadFaces(m_cfg.lineup.photo_dir);
@@ -2072,23 +2092,51 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
     {
         LineupPhoto ph;
         ph.slot = i;
-        ph.name = names.at(i).trimmed();
-        ph.key = ReportData::norm(ph.name);
-
-        const RosterEntry* re = nullptr;
+        const QString tableId = tableIds.value(i).trimmed();
+        const QString tableName = tableNames.value(i).trimmed();
         const QString tableFaction = tableFactions.value(i).trimmed();
-        auto rit = roster.constFind(ph.key);
-        if (rit != roster.constEnd()) re = &rit.value();
-        else if (tableFaction.isEmpty()) missingRoster << ph.name;
-
-        // 照片：按选手名匹配（忽略大小写/空白/变体符）；找不到时用名单里的规范名再试一次
-        QString photoPath;
-        auto pit = photoIndex.constFind(ph.key);
-        if (pit != photoIndex.constEnd()) photoPath = pit.value();
-        else if (re)
+        const RosterEntry* re = nullptr;
+        if (!tableId.isEmpty())
         {
-            auto pit2 = photoIndex.constFind(ReportData::norm(re->name));
-            if (pit2 != photoIndex.constEnd()) photoPath = pit2.value();
+            auto itId = rosterById.constFind(ReportData::norm(tableId));
+            if (itId != rosterById.constEnd()) re = &itId.value();
+            if (!re)
+            {
+                auto itName = roster.constFind(ReportData::norm(tableId));
+                if (itName != roster.constEnd()) re = &itName.value();
+            }
+        }
+        if (!re && !tableName.isEmpty())
+        {
+            auto itName = roster.constFind(ReportData::norm(tableName));
+            if (itName != roster.constEnd()) re = &itName.value();
+        }
+        if (!re && tableId.isEmpty())
+        {
+            auto itName = roster.constFind(ReportData::norm(names.at(i)));
+            if (itName != roster.constEnd()) re = &itName.value();
+        }
+        ph.name = !tableName.isEmpty() ? tableName
+            : (!tableId.isEmpty() ? (re ? re->name : tableId) : names.at(i).trimmed());
+        ph.key = ReportData::norm(ph.name);
+        if (!re && tableFaction.isEmpty()) missingRoster << ph.name;
+
+        // 照片：表格提供选手ID时严格按 ID 匹配（照片文件名 = 选手ID + 后缀）；否则按选手名匹配
+        QString photoPath;
+        if (!tableId.isEmpty())
+        {
+            auto pit = photoIndex.constFind(ReportData::norm(tableId));
+            if (pit != photoIndex.constEnd()) photoPath = pit.value();
+        }
+        else
+        {
+            auto pit = photoIndex.constFind(ph.key);
+            if (pit != photoIndex.constEnd()) photoPath = pit.value();
+            else if (re)
+            {
+                auto pit2 = photoIndex.constFind(ReportData::norm(re->name));
+                if (pit2 != photoIndex.constEnd()) photoPath = pit2.value();
+            }
         }
         if (!photoPath.isEmpty())
         {
@@ -2099,7 +2147,7 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
                 ph.image = img.convertToFormat(QImage::Format_ARGB32);
             }
         }
-        if (ph.image.isNull()) missingPhoto << ph.name;
+        if (ph.image.isNull()) missingPhoto << (tableId.isEmpty() ? ph.name : tableId);
         if (!ph.image.isNull())
         {
             Lineup::opaqueBounds(ph.image, ph.opaqueTop, ph.opaqueBottom);
@@ -2164,13 +2212,15 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
         // 脸部高度统一：所有照片的脸部中心对齐到木牌上方 140px；并只拉伸脸以下身体补齐底部空白
         if (m_cfg.lineup.auto_face_height)
             Lineup::applyAutoFaceHeight(ph, i);
+        if (m_cfg.lineup.auto_center_person)
+            Lineup::applyAutoCenter(ph, i);
         photos.append(ph);
     }
     layoutLineupLogos(photos, logos);
     if (!missingRoster.isEmpty())
         warnings << QStringLiteral("选手名单中未匹配：") + missingRoster.join(QStringLiteral("、"));
     if (!missingPhoto.isEmpty())
-        warnings << QStringLiteral("缺少定妆照（后缀 %1）：").arg(m_cfg.lineup.photo_suffix) + missingPhoto.join(QStringLiteral("、"));
+        warnings << QStringLiteral("缺少定妆照（文件名=选手ID/姓名+%1+图片扩展名）：").arg(m_cfg.lineup.photo_suffix) + missingPhoto.join(QStringLiteral("、"));
     if (!missingLogo.isEmpty())
         warnings << QStringLiteral("缺少门派logo：") + missingLogo.join(QStringLiteral("、"));
     if ((m_cfg.lineup.auto_face_size || m_cfg.lineup.auto_face_height) && !missingFace.isEmpty())
@@ -2411,6 +2461,7 @@ void MainWindow::applyLineupPhotoFromUi()
     p.y = m_spLpY->value();
     p.scale = m_cfg.lineup.auto_face_size ? p.autoScale : (m_spLpScale->value() / 100.0);
     if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, m_lineupSelected);
+    if (m_cfg.lineup.auto_center_person) Lineup::applyAutoCenter(p, m_lineupSelected);
     p.overridden = true;
     LineupPhotoCfg c;
     c.x = p.x; c.y = p.y; c.scale = p.scale;
@@ -2446,9 +2497,10 @@ void MainWindow::onLineupPhotoChanged(int index, double x, double y, double scal
     p.x = x; p.y = y; p.scale = m_cfg.lineup.auto_face_size ? p.autoScale : scale;
     p.cropX = cropX; p.cropY = cropY; p.cropW = cropW; p.cropH = cropH;
     if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, index);
+    if (m_cfg.lineup.auto_center_person) Lineup::applyAutoCenter(p, index);
     p.overridden = true;
     LineupPhotoCfg c;
-    c.x = x; c.y = p.y; c.scale = p.scale;
+    c.x = p.x; c.y = p.y; c.scale = p.scale;
     c.crop_x = cropX; c.crop_y = cropY; c.crop_w = cropW; c.crop_h = cropH;
     m_cfg.lineup.photos[p.key] = c;
     // 照片位置/缩放/裁切变化会改变人脸位置：实时重算该槽位 logo 的避让位置
@@ -2468,6 +2520,7 @@ void MainWindow::resetSelectedPhoto()
     p.cropX = 0; p.cropY = 0; p.cropW = 1.0; p.cropH = 1.0;
     if (m_cfg.lineup.auto_face_size) p.scale = p.autoScale;
     if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, m_lineupSelected);
+    if (m_cfg.lineup.auto_center_person) Lineup::applyAutoCenter(p, m_lineupSelected);
     p.overridden = false;
     m_cfg.lineup.photos.remove(p.key);
     layoutLineupLogos(m_lineupPhotos, m_lineupLogos);
@@ -2483,6 +2536,7 @@ void MainWindow::clearSelectedCrop()
     p.cropX = 0; p.cropY = 0; p.cropW = 1.0; p.cropH = 1.0;
     if (m_cfg.lineup.auto_face_size) p.scale = p.autoScale;
     if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, m_lineupSelected);
+    if (m_cfg.lineup.auto_center_person) Lineup::applyAutoCenter(p, m_lineupSelected);
     p.overridden = true;
     LineupPhotoCfg c;
     c.x = p.x; c.y = p.y; c.scale = p.scale;

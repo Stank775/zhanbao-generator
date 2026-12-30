@@ -208,6 +208,31 @@ void applyAutoFaceHeight(LineupPhoto& p, int slot)
     p.stretchBottomRow = bottomRow;
 }
 
+void applyAutoCenter(LineupPhoto& p, int slot)
+{
+    if (p.image.isNull() || !(p.scale > 0.0)) return;
+    slot = qBound(0, slot, kSlots - 1);
+    const QImage& im = p.image;
+    const int w = im.width(), h = im.height();
+    const int x0 = qBound(0, int(std::floor(p.cropX * w)), w - 1);
+    const int x1 = qBound(1, int(std::ceil((p.cropX + p.cropW) * w)), w);
+    const int y0 = qBound(0, int(std::floor(p.cropY * h)), h - 1);
+    const int y1 = qBound(1, int(std::ceil((p.cropY + p.cropH) * h)), h);
+    int minX = w, maxX = -1;
+    for (int y = y0; y < y1; ++y)
+    {
+        const QRgb* line = reinterpret_cast<const QRgb*>(im.constScanLine(y));
+        for (int x = x0; x < x1; ++x)
+            if (qAlpha(line[x]) > 16)
+            {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+            }
+    }
+    const double contentCx = (maxX >= minX) ? (minX + maxX + 1) / 2.0 : w / 2.0;
+    p.x = labelCenter(slot).x() - (contentCx - p.cropX * w) * p.scale;
+}
+
 QImage numberOverlay(const QImage& base)
 {
     if (base.isNull() || base.width() != 1080 || base.height() != 2191) return QImage();
