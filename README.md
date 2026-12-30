@@ -9,6 +9,11 @@
 
 本仓库只包含源码，不包含任何用户数据、选手名单、底图、门派 logo、字体文件或已生成的输出图片。
 
+## 下载（Windows 64 位）
+
+- 预编译压缩包见 **[Releases](https://github.com/Stank775/zhanbao-generator/releases/latest)**：解压得到 `ZhanbaoGenerator` 文件夹，双击 `ZhanbaoGenerator.exe` 即可运行（已包含 Qt 运行库，无需安装 Qt / .NET / Python）。
+- 发布包同样**不包含** Excel 表格、门派 logo、底图等私有数据文件，请按下文「界面与使用」自行准备并放入程序目录。
+
 ---
 
 ## 功能特性
