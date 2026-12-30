@@ -41,6 +41,8 @@ public:
     void setLineupNumbers(const QImage& overlay);
     void setSelectedPhoto(int index);
     int selectedPhoto() const { return m_selectedPhoto; }
+    void setSelectedLogo(int index);
+    int selectedLogo() const { return m_selectedLogo; }
 
 signals:
     void viewChanged();
@@ -48,6 +50,8 @@ signals:
     void lineupPhotoSelected(int index);
     void lineupPhotoChanged(int index, double x, double y, double scale,
                             double cropX, double cropY, double cropW, double cropH);
+    void lineupLogoSelected(int index);
+    void lineupLogoChanged(int index, double x, double y, double scale);
 
 protected:
     void paintEvent(QPaintEvent* e) override;
@@ -63,6 +67,7 @@ private:
     QPointF toImage(const QPointF& widgetPos) const;
     QPointF toWidget(const QPointF& imagePos) const;
     int photoAt(const QPointF& widgetPos) const;
+    int logoAt(const QPointF& widgetPos) const;
     void updateCursor();
 
     QImage m_image;
@@ -83,11 +88,15 @@ private:
     QVector<QImage> m_logos;   // 与 m_photos 等长的可见内容 logo（裁剪透明边后）
     QImage m_numbers;          // 数字标号透明覆盖层（画在照片/logo 之上）
     int m_selectedPhoto = -1;
+    int m_selectedLogo = -1;
     int m_dragPhoto = -1;
+    int m_dragLogo = -1;
     bool m_cropDrag = false;
     bool m_snappedX = false;   // 拖动时水平吸附槽位中线
     bool m_snappedY = false;   // 拖动时垂直吸附姓名木牌上边缘
     QPointF m_dragStartImg;
     QPointF m_photoStart;
+    QPointF m_logoDragStartImg;
+    QRectF m_logoStartRect;
     QPointF m_cropStartImg, m_cropCurImg;
 };

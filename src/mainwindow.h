@@ -85,7 +85,10 @@ private:
     void onLineupPhotoSelected(int index);
     void onLineupPhotoChanged(int index, double x, double y, double scale,
                               double cropX, double cropY, double cropW, double cropH);
+    void onLineupLogoSelected(int index);
+    void onLineupLogoChanged(int index, double x, double y, double scale);
     void resetSelectedPhoto();
+    void resetSelectedLogo();
     void clearSelectedCrop();
     void resetAllPhotos();
 
@@ -215,6 +218,7 @@ private:
     QSpinBox* m_spLpY = nullptr;
     QSpinBox* m_spLpScale = nullptr;
     QPushButton* m_btnLpReset = nullptr;
+    QPushButton* m_btnLpLogoReset = nullptr;
     QPushButton* m_btnLpClearCrop = nullptr;
     QPushButton* m_btnLpResetAll = nullptr;
     QPushButton* m_btnLpGen = nullptr;

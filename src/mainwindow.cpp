@@ -978,12 +978,15 @@ QWidget* MainWindow::buildLineupPage()
         QHBoxLayout* h3 = row();
         m_btnLpReset = makeBtn(QStringLiteral("恢复默认位置"));
         m_btnLpClearCrop = makeBtn(QStringLiteral("清除裁切"));
+        m_btnLpLogoReset = makeBtn(QStringLiteral("重置Logo"));
         m_btnLpResetAll = makeBtn(QStringLiteral("全部恢复默认"));
         m_btnLpReset->setFixedHeight(30);
         m_btnLpClearCrop->setFixedHeight(30);
+        m_btnLpLogoReset->setFixedHeight(30);
         m_btnLpResetAll->setFixedHeight(30);
         h3->addWidget(m_btnLpReset);
         h3->addWidget(m_btnLpClearCrop);
+        h3->addWidget(m_btnLpLogoReset);
         h3->addWidget(m_btnLpResetAll);
         h3->addStretch(1);
         cPhoto->body->addLayout(h3);
@@ -1011,8 +1014,8 @@ QWidget* MainWindow::buildLineupPage()
             "拖动照片：自动吸附木牌上边缘与槽位中线（Alt 暂停）；滚轮缩放照片，Ctrl+滚轮缩放画布，空白处拖动平移。\n"
             "裁切模式：在选中照片上拖拽选择保留区域；照片只在各自槽位内显示，木牌/姓名/logo 在照片上层。\n"
             "面部大小：所有照片按 faces.json 统一到目标脸宽 72px（78%–200%，开启时缩放锁定）；脸部高度：脸部中心距木牌上边缘 140px，只拉伸脸以下身体补齐底部空白；人物居中：可见人物水平中心对齐 ID 名条（关闭后手动调 X）。\n"
-            "门派 Logo：自动统一可见大小（√面积≈105）并避让人脸；可在「Logo」页整体/单门派缩放。\n"
-            "X/Y/缩放/裁切按选手名保存到 lineup.photos；关闭对应自动开关后可手动调整。")));
+            "门派 Logo：自动统一可见大小（√面积≈105）并避让人脸；可在「Logo」页整体/单门派缩放。也可直接在预览中点击 Logo 拖动移动、滚轮缩放；手动调整后以手动位置/缩放为准，点「重置Logo」恢复自动布局。\n"
+            "X/Y/缩放/裁切按选手名保存到 lineup.photos，Logo 手动位置/缩放保存到 lineup.logos；关闭对应自动开关后可手动调整照片。")));
     }
     v->addWidget(cPhoto);
 
@@ -1250,6 +1253,8 @@ void MainWindow::loadLineupPhotoUi()
     m_spLpScale->setEnabled(ok && !m_cfg.lineup.auto_face_size);
     m_btnLpReset->setEnabled(ok);
     m_btnLpClearCrop->setEnabled(ok);
+    const bool hasLogo = ok && m_lineupSelected < m_lineupLogos.size() && !m_lineupLogos.at(m_lineupSelected).isNull();
+    m_btnLpLogoReset->setEnabled(hasLogo);
     if (ok)
     {
         const LineupPhoto& p = m_lineupPhotos.at(m_lineupSelected);
@@ -1269,7 +1274,8 @@ void MainWindow::loadLineupPhotoUi()
         else if (m_lineupSelected < m_lineupLogos.size() && m_lineupLogos.at(m_lineupSelected).isNull())
             logoTxt = p.faction + QStringLiteral("（缺Logo）");
         else
-            logoTxt = p.faction + (p.logoAdjusted ? QStringLiteral("（已自动避让人脸）") : QString());
+            logoTxt = p.faction + (m_cfg.lineup.logos.contains(p.key) ? QStringLiteral("（手动位置/缩放）")
+                                  : (p.logoAdjusted ? QStringLiteral("（已自动避让人脸）") : QString()));
         m_lblLpInfo->setText(QStringLiteral("第 %1 位：%2  |  照片：%3  |  源图裁切：X=%4 Y=%5 宽=%6 高=%7  |  %8  |  Logo：%9  |  已保存调整：%10")
                                  .arg(m_lineupSelected + 1).arg(p.name)
                                  .arg(p.photoPath.isEmpty() ? QStringLiteral("缺失") : QFileInfo(p.photoPath).fileName())
@@ -1523,6 +1529,7 @@ void MainWindow::attachEvents()
         connect(m_spLpScale, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { applyLineupPhotoFromUi(); });
         connect(m_btnLpReset, &QPushButton::clicked, this, [this]() { resetSelectedPhoto(); });
         connect(m_btnLpClearCrop, &QPushButton::clicked, this, [this]() { clearSelectedCrop(); });
+        connect(m_btnLpLogoReset, &QPushButton::clicked, this, [this]() { resetSelectedLogo(); });
         connect(m_btnLpResetAll, &QPushButton::clicked, this, [this]() { resetAllPhotos(); });
         connect(m_btnLpGen, &QPushButton::clicked, this, [this]() { generateLineup(); });
         connect(m_btnLpOpen, &QPushButton::clicked, this, [this]() { openLineupOutDir(); });
@@ -1531,6 +1538,10 @@ void MainWindow::attachEvents()
                 [this](int idx, double x, double y, double scale, double cx, double cy, double cw, double ch) {
                     onLineupPhotoChanged(idx, x, y, scale, cx, cy, cw, ch);
                 });
+        connect(m_preview, &PreviewWidget::lineupLogoSelected, this,
+                [this](int idx) { onLineupLogoSelected(idx); });
+        connect(m_preview, &PreviewWidget::lineupLogoChanged, this,
+                [this](int idx, double x, double y, double scale) { onLineupLogoChanged(idx, x, y, scale); });
     }
 
     // 预览工具条
@@ -2240,6 +2251,16 @@ void MainWindow::layoutLineupLogos(QVector<LineupPhoto>& photos, const QVector<Q
         p.logoRect = QRectF();
         p.logoAdjusted = false;
         if (i >= logos.size() || logos.at(i).isNull()) continue;
+        // 手动拖动/缩放过的 Logo 以保存值为准；照片移动/缩放/裁切或自动布局变化不再覆盖它
+        auto lit = m_cfg.lineup.logos.constFind(p.key);
+        if (lit != m_cfg.lineup.logos.constEnd())
+        {
+            const LineupLogoCfg& c = lit.value();
+            const QSize sz = logos.at(i).size();
+            p.logoRect = QRectF(c.x, c.y, sz.width() * c.scale, sz.height() * c.scale);
+            p.logoAdjusted = false;
+            continue;
+        }
         // 全局/单门派 Logo 缩放（与「Logo/输出」页共用）
         double manual = m_cfg.logo.global;
         const QString nf = ReportData::norm(p.faction);
@@ -2510,6 +2531,56 @@ void MainWindow::onLineupPhotoChanged(int index, double x, double y, double scal
     scheduleSave();
 }
 
+void MainWindow::onLineupLogoSelected(int index)
+{
+    if (index < 0 || index >= m_lineupPhotos.size())
+    {
+        m_lineupSelected = -1;
+        loadLineupPhotoUi();
+        return;
+    }
+    m_lineupSelected = index;
+    m_suppressLineup = true;
+    if (m_cbLpPhoto && index < m_cbLpPhoto->count())
+        m_cbLpPhoto->setCurrentIndex(index);
+    m_suppressLineup = false;
+    loadLineupPhotoUi();
+}
+
+void MainWindow::onLineupLogoChanged(int index, double x, double y, double scale)
+{
+    if (index < 0 || index >= m_lineupPhotos.size() || index >= m_lineupLogos.size()) return;
+    const QImage& lg = m_lineupLogos.at(index);
+    if (lg.isNull()) return;
+    LineupPhoto& p = m_lineupPhotos[index];
+    const double sc = qBound(0.05, scale, 12.0);
+    p.logoRect = QRectF(x, y, lg.width() * sc, lg.height() * sc);
+    p.logoAdjusted = false;
+    LineupLogoCfg c;
+    c.x = x; c.y = y; c.scale = sc;
+    m_cfg.lineup.logos[p.key] = c;
+    if (index == m_lineupSelected) loadLineupPhotoUi();
+    scheduleSave();
+}
+
+void MainWindow::resetSelectedLogo()
+{
+    if (m_lineupSelected < 0 || m_lineupSelected >= m_lineupPhotos.size()) return;
+    const LineupPhoto& p = m_lineupPhotos[m_lineupSelected];
+    if (m_lineupSelected >= m_lineupLogos.size() || m_lineupLogos.at(m_lineupSelected).isNull()) return;
+    if (!m_cfg.lineup.logos.contains(p.key))
+    {
+        setStatus(QStringLiteral("该选手的门派 Logo 已是自动布局（未手动移动或缩放）。"));
+        return;
+    }
+    m_cfg.lineup.logos.remove(p.key);
+    layoutLineupLogos(m_lineupPhotos, m_lineupLogos);
+    m_preview->setLineupPhotos(m_lineupPhotos);
+    loadLineupPhotoUi();
+    scheduleSave();
+    setStatus(QStringLiteral("已恢复该选手门派 Logo 的自动大小与人脸避让。"));
+}
+
 void MainWindow::resetSelectedPhoto()
 {
     if (m_lineupSelected < 0 || m_lineupSelected >= m_lineupPhotos.size()) return;
@@ -2550,15 +2621,16 @@ void MainWindow::clearSelectedCrop()
 
 void MainWindow::resetAllPhotos()
 {
-    if (m_cfg.lineup.photos.isEmpty())
+    if (m_cfg.lineup.photos.isEmpty() && m_cfg.lineup.logos.isEmpty())
     {
-        setStatus(QStringLiteral("没有需要恢复的照片调整。"));
+        setStatus(QStringLiteral("没有需要恢复的照片或 Logo 调整。"));
         return;
     }
     if (QMessageBox::question(this, QStringLiteral("恢复默认"),
-                              QStringLiteral("确定清除全部选手照片的位置、缩放与裁切调整吗？"),
+                              QStringLiteral("确定清除全部选手照片的位置、缩放与裁切调整，以及门派 Logo 的手动位置和缩放吗？"),
                               QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) return;
     m_cfg.lineup.photos.clear();
+    m_cfg.lineup.logos.clear();
     m_lineupSelected = -1;
     if (m_rbLineup->isChecked())
     {

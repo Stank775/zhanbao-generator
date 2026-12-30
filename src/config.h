@@ -91,6 +91,13 @@ struct LineupPhotoCfg
     double crop_x = 0, crop_y = 0, crop_w = 1.0, crop_h = 1.0;
 };
 
+// 出战表：单个门派 Logo 的手动位置 / 缩放（画布坐标；scale 为 Logo 像素到画布像素的倍数）
+struct LineupLogoCfg
+{
+    double x = 0, y = 0;
+    double scale = 1.0;
+};
+
 struct LineupCfg
 {
     QString base_plain;                      // 底图：无投食二维码
@@ -108,6 +115,7 @@ struct LineupCfg
     bool custom_meta = false;                // 出战表木牌内容独立于「内容」页
     QString meta1, meta2;                    // 独立的出战表木牌两行文字
     QMap<QString, LineupPhotoCfg> photos;    // key = 归一化选手名
+    QMap<QString, LineupLogoCfg> logos;      // key = 归一化选手名；仅保存手动调整过的门派 Logo
 };
 
 struct Config

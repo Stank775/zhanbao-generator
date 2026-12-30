@@ -58,6 +58,8 @@ void PreviewWidget::clearImage()
     m_panning = false;
     m_rubber = false;
     m_dragPhoto = -1;
+    m_dragLogo = -1;
+    m_selectedLogo = -1;
     m_cropDrag = false;
     update();
 }
@@ -118,6 +120,25 @@ int PreviewWidget::photoAt(const QPointF& widgetPos) const
     return -1;
 }
 
+int PreviewWidget::logoAt(const QPointF& widgetPos) const
+{
+    if (!m_lineupMode || m_zoom <= 0) return -1;
+    const QPointF ip = toImage(widgetPos);
+    for (int i = m_photos.size() - 1; i >= 0; --i)
+    {
+        const LineupPhoto& ph = m_photos[i];
+        if (i >= m_logos.size() || m_logos[i].isNull() || ph.logoRect.isEmpty()) continue;
+        if (!ph.logoRect.contains(ip)) continue;
+        const QImage& lg = m_logos[i];
+        const double sx = (ip.x() - ph.logoRect.left()) / qMax(0.0001, ph.logoRect.width()) * lg.width();
+        const double sy = (ip.y() - ph.logoRect.top()) / qMax(0.0001, ph.logoRect.height()) * lg.height();
+        const int ix = qBound(0, int(sx), lg.width() - 1);
+        const int iy = qBound(0, int(sy), lg.height() - 1);
+        if (qAlpha(lg.pixel(ix, iy)) > 16) return i;
+    }
+    return -1;
+}
+
 void PreviewWidget::zoomBy(double factor, const QPointF& around)
 {
     if (m_image.isNull()) return;
@@ -170,6 +191,8 @@ void PreviewWidget::setLineupMode(bool on)
     m_panning = false;
     m_rubber = false;
     m_dragPhoto = -1;
+    m_dragLogo = -1;
+    m_selectedLogo = -1;
     m_cropDrag = false;
     m_snappedX = m_snappedY = false;
     updateCursor();
@@ -189,6 +212,8 @@ void PreviewWidget::setLineupPhotos(const QVector<LineupPhoto>& photos)
     m_photos = photos;
     if (m_selectedPhoto >= m_photos.size()) m_selectedPhoto = -1;
     if (m_dragPhoto >= m_photos.size()) { m_dragPhoto = -1; m_cropDrag = false; m_snappedX = m_snappedY = false; }
+    if (m_dragLogo >= m_photos.size()) m_dragLogo = -1;
+    if (!m_photos.isEmpty() && m_selectedLogo >= m_photos.size()) m_selectedLogo = -1;
     update();
 }
 
@@ -208,6 +233,15 @@ void PreviewWidget::setSelectedPhoto(int index)
 {
     if (index < 0 || index >= m_photos.size()) index = -1;
     m_selectedPhoto = index;
+    m_selectedLogo = -1;
+    update();
+}
+
+void PreviewWidget::setSelectedLogo(int index)
+{
+    if (index < 0 || index >= m_photos.size()) index = -1;
+    m_selectedLogo = index;
+    if (index >= 0) m_selectedPhoto = index;
     update();
 }
 
@@ -238,6 +272,7 @@ void PreviewWidget::mousePressEvent(QMouseEvent* e)
         {
             if (m_cropMode)
             {
+                m_selectedLogo = -1;
                 // 裁切模式：只要起点在当前选中照片的显示矩形内即可开始（允许从透明区域起笔）
                 QPointF ip = toImage(e->position());
                 int target = -1;
@@ -265,9 +300,27 @@ void PreviewWidget::mousePressEvent(QMouseEvent* e)
             }
             else
             {
+                const int lhit = logoAt(e->position());
+                if (lhit >= 0)
+                {
+                    if (lhit != m_selectedPhoto)
+                    {
+                        m_selectedPhoto = lhit;
+                        emit lineupPhotoSelected(lhit);
+                    }
+                    m_selectedLogo = lhit;
+                    m_dragLogo = lhit;
+                    m_logoDragStartImg = toImage(e->position());
+                    m_logoStartRect = m_photos[lhit].logoRect;
+                    emit lineupLogoSelected(lhit);
+                    update();
+                    e->accept();
+                    return;
+                }
                 int hit = photoAt(e->position());
                 if (hit >= 0)
                 {
+                    m_selectedLogo = -1;
                     if (hit != m_selectedPhoto)
                     {
                         m_selectedPhoto = hit;
@@ -321,6 +374,18 @@ void PreviewWidget::mouseMoveEvent(QMouseEvent* e)
         {
             m_cropCurImg = toImage(e->position());
             update();
+            e->accept();
+            return;
+        }
+        if (m_dragLogo >= 0 && m_dragLogo < m_photos.size())
+        {
+            QPointF d = toImage(e->position()) - m_logoDragStartImg;
+            LineupPhoto& ph = m_photos[m_dragLogo];
+            ph.logoRect = m_logoStartRect.translated(d);
+            ph.logoAdjusted = false;
+            update();
+            const double scale = ph.logoRect.width() / qMax(0.0001, double(m_logos.value(m_dragLogo).width()));
+            emit lineupLogoChanged(m_dragLogo, ph.logoRect.x(), ph.logoRect.y(), scale);
             e->accept();
             return;
         }
@@ -421,6 +486,13 @@ void PreviewWidget::mouseReleaseEvent(QMouseEvent* e)
         e->accept();
         return;
     }
+    if (m_lineupMode && m_dragLogo >= 0)
+    {
+        m_dragLogo = -1;
+        update();
+        e->accept();
+        return;
+    }
 
     if (m_rubber)
     {
@@ -462,6 +534,34 @@ void PreviewWidget::wheelEvent(QWheelEvent* e)
     }
     if (m_lineupMode)
     {
+        if (!m_cropMode)
+        {
+            const int lhit = logoAt(e->position());
+            if (lhit >= 0 && lhit < m_photos.size() && lhit < m_logos.size() && !m_logos.at(lhit).isNull())
+            {
+                LineupPhoto& ph = m_photos[lhit];
+                const double factor = std::pow(1.1, e->angleDelta().y() / 120.0);
+                const double oldW = qMax(1.0, ph.logoRect.width());
+                const double newW = qBound(12.0, oldW * factor, 900.0);
+                const double f = newW / oldW;
+                const QPointF ip = toImage(e->position());
+                const QPointF tl = ip - (ip - ph.logoRect.topLeft()) * f;
+                ph.logoRect = QRectF(tl, QSizeF(newW, ph.logoRect.height() * f));
+                ph.logoAdjusted = false;
+                if (lhit != m_selectedPhoto)
+                {
+                    m_selectedPhoto = lhit;
+                    emit lineupPhotoSelected(lhit);
+                }
+                m_selectedLogo = lhit;
+                emit lineupLogoSelected(lhit);
+                update();
+                emit lineupLogoChanged(lhit, ph.logoRect.x(), ph.logoRect.y(),
+                                       ph.logoRect.width() / qMax(0.0001, double(m_logos.at(lhit).width())));
+                e->accept();
+                return;
+            }
+        }
         int hit = photoAt(e->position());
         if (hit >= 0)
         {
@@ -533,8 +633,36 @@ void PreviewWidget::paintEvent(QPaintEvent*)
         }
         // 数字标号覆盖在照片之上
         if (!m_numbers.isNull()) p.drawImage(QRectF(ox, oy, w, h), m_numbers);
+        // 选中的门派 Logo 高亮框 + 标签（优先于照片框，避免两个框同时干扰）
+        const bool logoSelected = m_selectedLogo >= 0 && m_selectedLogo < m_photos.size() &&
+                                  m_selectedLogo < m_logos.size() && !m_logos.at(m_selectedLogo).isNull() &&
+                                  !m_photos.at(m_selectedLogo).logoRect.isEmpty();
+        if (logoSelected)
+        {
+            const LineupPhoto& ph = m_photos[m_selectedLogo];
+            QRectF wr(ox + ph.logoRect.x() * m_zoom, oy + ph.logoRect.y() * m_zoom,
+                      ph.logoRect.width() * m_zoom, ph.logoRect.height() * m_zoom);
+            QPen pen(QColor(255, 215, 0), 2.2);
+            pen.setStyle(Qt::DashLine);
+            p.setPen(pen);
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(wr.adjusted(-2, -2, 2, 2));
+            QFont f = font();
+            f.setPointSizeF(8.5);
+            f.setBold(true);
+            p.setFont(f);
+            const QString tag = QStringLiteral("Logo %1 · %2").arg(m_selectedLogo + 1).arg(ph.faction);
+            QFontMetricsF fm(f);
+            const double tw = fm.horizontalAdvance(tag);
+            const double lh = fm.height() + 2;
+            const double ly = (wr.top() - lh - 2 >= 0) ? wr.top() - lh - 2 : wr.bottom() + 2;
+            QRectF lr(wr.left(), ly, tw + 10, lh);
+            p.fillRect(lr, QColor(20, 18, 16, 220));
+            p.setPen(QColor(255, 255, 255));
+            p.drawText(lr.adjusted(5, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, tag);
+        }
         // 选中照片的高亮框 + 标签
-        if (m_selectedPhoto >= 0 && m_selectedPhoto < m_photos.size())
+        else if (m_selectedPhoto >= 0 && m_selectedPhoto < m_photos.size())
         {
             const LineupPhoto& ph = m_photos[m_selectedPhoto];
             QRectF ir = Lineup::photoRect(ph);
@@ -657,7 +785,7 @@ void PreviewWidget::paintEvent(QPaintEvent*)
     if (m_lineupMode)
     {
         hint = m_cropMode ? QStringLiteral("裁切模式：在选中照片上拖拽选择保留区域 · Ctrl+滚轮缩放画布")
-                          : QStringLiteral("照片编辑：拖动移动（吸附木牌上边缘/槽位中线，Alt 暂停）· 滚轮缩放照片 · Ctrl+滚轮缩放画布");
+                          : QStringLiteral("照片/Logo：拖动移动 · 滚轮缩放（照片吸附木牌上边缘/槽位中线，Alt 暂停）· Ctrl+滚轮缩放画布");
         hintColor = QColor(255, 255, 255);
     }
     else if (m_regionMode)

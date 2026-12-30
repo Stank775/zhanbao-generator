@@ -132,6 +132,24 @@ LineupPhotoCfg lineupPhotoFromJson(const QJsonObject& o)
     p.crop_h = qBound(0.01, jnum(o, "crop_h", 1.0), 1.0 - p.crop_y);
     return p;
 }
+
+QJsonObject lineupLogoToJson(const LineupLogoCfg& p)
+{
+    QJsonObject o;
+    o.insert("x", p.x);
+    o.insert("y", p.y);
+    o.insert("scale", p.scale);
+    return o;
+}
+
+LineupLogoCfg lineupLogoFromJson(const QJsonObject& o)
+{
+    LineupLogoCfg p;
+    p.x = jnum(o, "x", 0);
+    p.y = jnum(o, "y", 0);
+    p.scale = qBound(0.05, jnum(o, "scale", 1.0), 12.0);
+    return p;
+}
 } // namespace
 
 namespace ConfigStore
@@ -296,6 +314,15 @@ Config load(const QString& path, const QString& appDir)
                     c.lineup.photos.insert(it.key(), lineupPhotoFromJson(it.value().toObject()));
             }
         }
+        if (lo.value("logos").isObject())
+        {
+            const QJsonObject lg = lo.value("logos").toObject();
+            for (auto it = lg.constBegin(); it != lg.constEnd(); ++it)
+            {
+                if (it.value().isObject())
+                    c.lineup.logos.insert(it.key(), lineupLogoFromJson(it.value().toObject()));
+            }
+        }
     }
     return c;
 }
@@ -400,6 +427,10 @@ bool save(const Config& c, const QString& path)
         for (auto it = c.lineup.photos.constBegin(); it != c.lineup.photos.constEnd(); ++it)
             po.insert(it.key(), lineupPhotoToJson(it.value()));
         o.insert("photos", po);
+        QJsonObject lg;
+        for (auto it = c.lineup.logos.constBegin(); it != c.lineup.logos.constEnd(); ++it)
+            lg.insert(it.key(), lineupLogoToJson(it.value()));
+        o.insert("logos", lg);
         root.insert("lineup", o);
     }
 
