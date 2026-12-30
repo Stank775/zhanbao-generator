@@ -90,10 +90,11 @@ private:
     void resetAllPhotos();
 
     // ---------- 文件 / 输出 ----------
-    void browseDaily();
     void browseFile(QLineEdit* edit, const QString& title, const QString& filter);
     void browseFolder(QLineEdit* edit, const QString& title);
     void openOutDir(bool personal);
+    void openPathSettings();
+    void writeLineupTemplate(const QString& path);
 
     // ---------- 数据 / 预览 / 生成 ----------
     QVector<Player> getPlayers();
@@ -105,6 +106,7 @@ private:
     QString lineupOutputDir() const;
     void openLineupOutDir();
     void composeLines(QString& line1, QString& line2, QString& fline) const;
+    void updateLineupMetaUi();
     void updatePreviewNow();
     void assignPreview(const QImage& img);
     void generate();
@@ -135,11 +137,6 @@ private:
     QPushButton* m_btnZoomOut = nullptr;
 
     // 内容页
-    QLineEdit* m_edDaily = nullptr;
-    QLineEdit* m_edBaseP = nullptr;
-    QLineEdit* m_edFactionXlsx = nullptr;
-    QLineEdit* m_edBaseF = nullptr;
-    QLineEdit* m_edRoster = nullptr;
     QLineEdit* m_edDate = nullptr;
     QLineEdit* m_edTime = nullptr;
     QLineEdit* m_edStage = nullptr;
@@ -148,8 +145,6 @@ private:
     QLineEdit* m_edS1 = nullptr;
     QLineEdit* m_edS2 = nullptr;
     QLineEdit* m_edS3 = nullptr;
-    QLineEdit* m_edOutP = nullptr;
-    QLineEdit* m_edOutF = nullptr;
     QCheckBox* m_chkDrawMeta = nullptr;
     QCheckBox* m_chkMakeFaction = nullptr;
 
@@ -205,17 +200,16 @@ private:
     QStringList m_geoKeys, m_geoLabels;
 
     // 出战表页
-    QLineEdit* m_edLpBasePlain = nullptr;
-    QLineEdit* m_edLpBaseFeed = nullptr;
-    QLineEdit* m_edLpPhotoDir = nullptr;
-    QLineEdit* m_edLpSuffix = nullptr;
-    QLineEdit* m_edLpOut = nullptr;
     QComboBox* m_cbLpBase = nullptr;
     QComboBox* m_cbLpPhoto = nullptr;
     QCheckBox* m_chkLpMakeFeed = nullptr;
     QCheckBox* m_chkLpCropMode = nullptr;
     QCheckBox* m_chkLpAutoFace = nullptr;
+    QCheckBox* m_chkLpAutoHeight = nullptr;
     QCheckBox* m_chkLpAutoLogo = nullptr;
+    QCheckBox* m_chkLpCustomMeta = nullptr;
+    QLineEdit* m_edLpMeta1 = nullptr;
+    QLineEdit* m_edLpMeta2 = nullptr;
     QSpinBox* m_spLpX = nullptr;
     QSpinBox* m_spLpY = nullptr;
     QSpinBox* m_spLpScale = nullptr;
@@ -229,6 +223,8 @@ private:
     int m_lineupSelected = -1;
     QVector<LineupPhoto> m_lineupPhotos;
     QVector<QImage> m_lineupLogos;
+    QString m_lineupNumBase;
+    QImage m_lineupNumOverlay;
 
     // 数据缓存
     QString m_kPlayers, m_kGroups, m_kRoster;

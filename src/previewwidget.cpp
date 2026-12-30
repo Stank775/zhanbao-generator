@@ -51,6 +51,7 @@ void PreviewWidget::clearImage()
 {
     m_image = QImage();
     m_logos.clear();
+    m_numbers = QImage();
     m_zoom = 0;
     m_panX = m_panY = 0;
     m_userAdjusted = false;
@@ -165,7 +166,7 @@ void PreviewWidget::setLineupMode(bool on)
 {
     if (m_lineupMode == on) return;
     m_lineupMode = on;
-    if (!on) m_logos.clear();
+    if (!on) { m_logos.clear(); m_numbers = QImage(); }
     m_panning = false;
     m_rubber = false;
     m_dragPhoto = -1;
@@ -194,6 +195,12 @@ void PreviewWidget::setLineupPhotos(const QVector<LineupPhoto>& photos)
 void PreviewWidget::setLineupLogos(const QVector<QImage>& logos)
 {
     m_logos = logos;
+    update();
+}
+
+void PreviewWidget::setLineupNumbers(const QImage& overlay)
+{
+    m_numbers = overlay;
     update();
 }
 
@@ -537,6 +544,8 @@ void PreviewWidget::paintEvent(QPaintEvent*)
             p.drawImage(lr, m_logos[i]);
             p.restore();
         }
+        // 数字标号覆盖在照片之上
+        if (!m_numbers.isNull()) p.drawImage(QRectF(ox, oy, w, h), m_numbers);
         // 选中照片的高亮框 + 标签
         if (m_selectedPhoto >= 0 && m_selectedPhoto < m_photos.size())
         {

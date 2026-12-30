@@ -722,6 +722,12 @@ QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool 
     }
     // 门派 logo 位于照片上层；位置/缩放由 Lineup::layoutLogo 统一计算（避让人脸）
     if (includeLogos) drawLineupLogos(p, data);
+    // 数字标号 1–12 覆盖在照片之上
+    if (includePhotos)
+    {
+        const QImage nums = Lineup::numberOverlay(src);
+        if (!nums.isNull()) p.drawImage(0, 0, nums);
+    }
     p.end();
     return bmp;
 }

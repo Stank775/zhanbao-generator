@@ -143,6 +143,86 @@ double faceAutoScale(double faceW)
     return qBound(kFaceMinScale, kFaceTargetWidth / faceW, kFaceMaxScale);
 }
 
+double alignedFaceY(const LineupPhoto& p, int slot)
+{
+    slot = qBound(0, slot, kSlots - 1);
+    const QSize s = sourceSize(p);
+    double faceCy = s.height() * 0.33;
+    if (!p.faceSrc.isEmpty()) faceCy = p.faceSrc.center().y();
+    const double target = labelBarTop(slot) - kFaceCenterAboveBar;
+    double y = target - (faceCy - p.cropY * s.height()) * p.scale;
+    // 不允许把照片可见内容的顶部裁掉
+    const int ot = p.opaqueTop >= 0 ? p.opaqueTop : 0;
+    const double yTop = cellTop(slot) - (ot - p.cropY * s.height()) * p.scale;
+    if (y < yTop) y = yTop;
+    return y;
+}
+
+QImage numberOverlay(const QImage& base)
+{
+    if (base.isNull() || base.width() != 1080 || base.height() != 2191) return QImage();
+    const QImage b = base.format() == QImage::Format_ARGB32 ? base : base.convertToFormat(QImage::Format_ARGB32);
+    // 1–12 数字白色填充的紧包围盒（底图量取；深色描边由邻近生长得到）
+    static const struct { int x, y, w, h; } boxes[12] = {
+        {107, 843, 28, 72}, {397, 841, 48, 74}, {699, 841, 49, 76},
+        {93, 1158, 60, 72}, {397, 1159, 50, 74}, {696, 1158, 54, 76},
+        {103, 1475, 50, 74}, {398, 1474, 54, 76}, {700, 1472, 54, 76},
+        {77, 1786, 110, 76}, {376, 1786, 93, 76}, {679, 1786, 106, 74}};
+    QImage ov(base.size(), QImage::Format_ARGB32_Premultiplied);
+    ov.fill(Qt::transparent);
+    const int margin = 8;
+    for (int i = 0; i < 12; ++i)
+    {
+        const int bx = boxes[i].x, by = boxes[i].y, bw = boxes[i].w, bh = boxes[i].h;
+        const int x0 = qMax(0, bx - margin), y0 = qMax(0, by - margin);
+        const int x1 = qMin(1080, bx + bw + margin), y1 = qMin(2191, by + bh + margin);
+        const int rw = x1 - x0, rh = y1 - y0;
+        QVector<uchar> mask(rw * rh, 0);
+        auto isWhite = [&](int x, int y) {
+            const QRgb c = reinterpret_cast<const QRgb*>(b.constScanLine(y))[x];
+            const int r = qRed(c), g = qGreen(c), bl = qBlue(c);
+            const int mn = qMin(r, qMin(g, bl)), mx = qMax(r, qMax(g, bl));
+            return mn > 195 && (mx - mn) < 40 && (r + g + bl) / 3 > 215;
+        };
+        auto isDark = [&](int x, int y) {
+            const QRgb c = reinterpret_cast<const QRgb*>(b.constScanLine(y))[x];
+            return (qRed(c) + qGreen(c) + qBlue(c)) / 3 < 160;
+        };
+        for (int y = by; y < by + bh; ++y)
+            for (int x = bx; x < bx + bw; ++x)
+                if (isWhite(x, y)) mask[(y - y0) * rw + (x - x0)] = 1;
+        for (int it = 0; it < 6; ++it)
+        {
+            QVector<uchar> add = mask;
+            for (int y = 0; y < rh; ++y)
+                for (int x = 0; x < rw; ++x)
+                {
+                    if (mask[y * rw + x]) continue;
+                    bool near = false;
+                    for (int dy = -1; dy <= 1 && !near; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx)
+                        {
+                            if (dx == 0 && dy == 0) continue;
+                            const int xx = x + dx, yy = y + dy;
+                            if (xx < 0 || yy < 0 || xx >= rw || yy >= rh) continue;
+                            if (mask[yy * rw + xx]) { near = true; break; }
+                        }
+                    if (near && isDark(x + x0, y + y0)) add[y * rw + x] = 1;
+                }
+            if (add == mask) break;
+            mask = add;
+        }
+        for (int y = 0; y < rh; ++y)
+            for (int x = 0; x < rw; ++x)
+                if (mask[y * rw + x])
+                {
+                    const QRgb c = reinterpret_cast<const QRgb*>(b.constScanLine(y + y0))[x + x0];
+                    ov.setPixel(x + x0, y + y0, qRgba(qRed(c), qGreen(c), qBlue(c), 255));
+                }
+    }
+    return ov;
+}
+
 QHash<QString, LineupFace> loadFaces(const QString& photoDir)
 {
     QHash<QString, LineupFace> out;

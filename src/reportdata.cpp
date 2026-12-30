@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QSet>
+#include <QDate>
 #include <algorithm>
 #include <cmath>
 
@@ -408,5 +409,84 @@ QStringList logoFactionNames(const QString& logoDir)
     }
     names.sort(Qt::CaseInsensitive);
     return names;
+}
+
+QString dateKey(const QString& text)
+{
+    const QString s = text.trimmed();
+    if (s.isEmpty()) return QString();
+    bool ok = false;
+    const double num = s.toDouble(&ok);
+    if (ok && num > 20000.0 && num < 80000.0)
+    {
+        const QDate d = QDate(1899, 12, 30).addDays(int(std::llround(num)));
+        if (d.isValid()) return QStringLiteral("%1-%2").arg(d.month()).arg(d.day());
+    }
+    static const QRegularExpression reCn(QStringLiteral("(\\d{1,2})\\s*月\\s*(\\d{1,2})"));
+    QRegularExpressionMatch m = reCn.match(s);
+    if (m.hasMatch()) return QStringLiteral("%1-%2").arg(m.captured(1).toInt()).arg(m.captured(2).toInt());
+    static const QRegularExpression reFull(QStringLiteral("(\\d{4})\\s*[-/.年]\\s*(\\d{1,2})\\s*[-/.月]\\s*(\\d{1,2})"));
+    m = reFull.match(s);
+    if (m.hasMatch()) return QStringLiteral("%1-%2").arg(m.captured(2).toInt()).arg(m.captured(3).toInt());
+    static const QRegularExpression reMd(QStringLiteral("(\\d{1,2})\\s*[-/.]\\s*(\\d{1,2})"));
+    m = reMd.match(s);
+    if (m.hasMatch()) return QStringLiteral("%1-%2").arg(m.captured(1).toInt()).arg(m.captured(2).toInt());
+    return QString();
+}
+
+QVector<LineupRow> parseLineupXlsx(const QString& xlsxPath, const QString& dateText, bool* foundDate)
+{
+    if (foundDate) *foundDate = false;
+    XlsxBook wb(xlsxPath);
+    QString sheetName;
+    for (const QString& nm : wb.names())
+        if (nm.contains(QStringLiteral("出战"))) { sheetName = nm; break; }
+    if (sheetName.isEmpty() && !wb.names().isEmpty()) sheetName = wb.names().first();
+    Worksheet ws = wb.getSheet(sheetName);
+    if (ws.name.isEmpty()) throw ZbError(QStringLiteral("出战表.xlsx 中找不到可读取的工作表"));
+    int headerRow = -1, colDate = -1, colName = -1, colOrder = -1, colFaction = -1;
+    const int scanRows = qMin(ws.maxRow, 30);
+    for (int r = 1; r <= scanRows; ++r)
+    {
+        int d = -1, n = -1, o = -1, f = -1;
+        for (int c = 1; c <= ws.maxCol; ++c)
+        {
+            const QString v = removeSpaces(ws.get(r, c));
+            if (v.isEmpty()) continue;
+            if (d < 0 && v.contains(QStringLiteral("日期"))) d = c;
+            if (n < 0 && (v.contains(QStringLiteral("选手")) || v.contains(QStringLiteral("姓名")))) n = c;
+            if (o < 0 && (v.contains(QStringLiteral("序号")) || v.contains(QStringLiteral("编号")) || v.contains(QStringLiteral("顺位")))) o = c;
+            if (f < 0 && (v.contains(QStringLiteral("门派")) || v.contains(QStringLiteral("战队")))) f = c;
+        }
+        if (d > 0 && n > 0)
+        {
+            headerRow = r; colDate = d; colName = n; colOrder = o; colFaction = f;
+            break;
+        }
+    }
+    if (headerRow < 0)
+        throw ZbError(QStringLiteral("出战表.xlsx 的表头需要包含「日期」和「选手」（可选：序号、门派）"));
+    QString target = dateKey(dateText);
+    QString currentDate;
+    QVector<LineupRow> rows;
+    for (int r = headerRow + 1; r <= ws.maxRow; ++r)
+    {
+        const QString dcell = ws.get(r, colDate).trimmed();
+        if (!dcell.isEmpty()) { currentDate = dateKey(dcell); if (target.isEmpty() && !currentDate.isEmpty()) target = currentDate; }
+        QString name = ws.get(r, colName).trimmed();
+        if (name.isEmpty() || currentDate.isEmpty() || currentDate != target) continue;
+        name.remove(QChar(0xFE0F)); name.remove(QChar(0xFE0E)); name.remove(QChar(0x200B));
+        LineupRow row;
+        row.name = name;
+        row.order = colOrder > 0 ? ws.get(r, colOrder).trimmed().toInt() : 0;
+        row.faction = colFaction > 0 ? ws.get(r, colFaction).trimmed() : QString();
+        rows.append(row);
+        if (foundDate) *foundDate = true;
+    }
+    bool allOrder = !rows.isEmpty();
+    for (const LineupRow& r : rows) if (r.order <= 0) { allOrder = false; break; }
+    if (allOrder)
+        std::stable_sort(rows.begin(), rows.end(), [](const LineupRow& a, const LineupRow& b) { return a.order < b.order; });
+    return rows;
 }
 } // namespace ReportData

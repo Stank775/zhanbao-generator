@@ -168,6 +168,7 @@ Config load(const QString& path, const QString& appDir)
         c.files.faction_xlsx = jstr(fo, "faction_xlsx", "");
         c.files.base_personal = jstr(fo, "base_personal", "");
         c.files.base_faction = jstr(fo, "base_faction", "");
+        c.files.logo_dir = jstr(fo, "logo_dir", "");
     }
     // meta
     if (o.value("meta").isObject())
@@ -279,7 +280,12 @@ Config load(const QString& path, const QString& appDir)
         c.lineup.use_feed = jbool(lo, "use_feed", false);
         c.lineup.make_feed = jbool(lo, "make_feed", true);
         c.lineup.auto_face_size = jbool(lo, "auto_face_size", true);
+        c.lineup.auto_face_height = jbool(lo, "auto_face_height", true);
         c.lineup.auto_logo_size = jbool(lo, "auto_logo_size", true);
+        c.lineup.lineup_xlsx = jstr(lo, "lineup_xlsx", "");
+        c.lineup.custom_meta = jbool(lo, "custom_meta", false);
+        c.lineup.meta1 = jstr(lo, "meta1", "");
+        c.lineup.meta2 = jstr(lo, "meta2", "");
         if (lo.value("photos").isObject())
         {
             QJsonObject po = lo.value("photos").toObject();
@@ -303,6 +309,7 @@ bool save(const Config& c, const QString& path)
         o.insert("faction_xlsx", c.files.faction_xlsx);
         o.insert("base_personal", c.files.base_personal);
         o.insert("base_faction", c.files.base_faction);
+        o.insert("logo_dir", c.files.logo_dir);
         root.insert("files", o);
     }
     {
@@ -381,7 +388,12 @@ bool save(const Config& c, const QString& path)
         o.insert("use_feed", c.lineup.use_feed);
         o.insert("make_feed", c.lineup.make_feed);
         o.insert("auto_face_size", c.lineup.auto_face_size);
+        o.insert("auto_face_height", c.lineup.auto_face_height);
         o.insert("auto_logo_size", c.lineup.auto_logo_size);
+        o.insert("lineup_xlsx", c.lineup.lineup_xlsx);
+        o.insert("custom_meta", c.lineup.custom_meta);
+        o.insert("meta1", c.lineup.meta1);
+        o.insert("meta2", c.lineup.meta2);
         QJsonObject po;
         for (auto it = c.lineup.photos.constBegin(); it != c.lineup.photos.constEnd(); ++it)
             po.insert(it.key(), lineupPhotoToJson(it.value()));

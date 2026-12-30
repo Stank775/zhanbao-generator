@@ -38,6 +38,7 @@ public:
     bool lineupCropMode() const { return m_cropMode; }
     void setLineupPhotos(const QVector<LineupPhoto>& photos);
     void setLineupLogos(const QVector<QImage>& logos);
+    void setLineupNumbers(const QImage& overlay);
     void setSelectedPhoto(int index);
     int selectedPhoto() const { return m_selectedPhoto; }
 
@@ -80,6 +81,7 @@ private:
     bool m_cropMode = false;
     QVector<LineupPhoto> m_photos;
     QVector<QImage> m_logos;   // 与 m_photos 等长的可见内容 logo（裁剪透明边后）
+    QImage m_numbers;          // 数字标号透明覆盖层（画在照片/logo 之上）
     int m_selectedPhoto = -1;
     int m_dragPhoto = -1;
     bool m_cropDrag = false;
