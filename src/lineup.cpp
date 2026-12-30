@@ -158,6 +158,56 @@ double alignedFaceY(const LineupPhoto& p, int slot)
     return y;
 }
 
+namespace
+{
+int lastOpaqueRowInCrop(const LineupPhoto& p)
+{
+    if (p.image.isNull()) return -1;
+    const QImage& im = p.image;
+    const int w = im.width(), h = im.height();
+    const double sx0 = p.cropX * w, sy0 = p.cropY * h;
+    const double sx1 = (p.cropX + p.cropW) * w, sy1 = (p.cropY + p.cropH) * h;
+    const int x0 = qBound(0, int(std::floor(sx0)), w - 1);
+    const int x1 = qBound(1, int(std::ceil(sx1)), w);
+    const int y0 = qBound(0, int(std::floor(sy0)), h - 1);
+    const int y1 = qBound(1, int(std::ceil(sy1)), h);
+    for (int y = y1 - 1; y >= y0; --y)
+    {
+        const QRgb* line = reinterpret_cast<const QRgb*>(im.constScanLine(y));
+        for (int x = x0; x < x1; ++x)
+            if (qAlpha(line[x]) > 16) return y;
+    }
+    return -1;
+}
+} // namespace
+
+void applyAutoFaceHeight(LineupPhoto& p, int slot)
+{
+    p.y = alignedFaceY(p, slot);
+    p.stretchToBar = false;
+    p.stretchSplitRow = -1;
+    p.stretchBottomRow = -1;
+    if (p.image.isNull() || !(p.scale > 0.0)) return;
+    const QSize s = sourceSize(p);
+    const int h = s.height();
+    const int bottomRow = lastOpaqueRowInCrop(p);
+    if (bottomRow < 0) return;
+    const double bottomY = p.y + (bottomRow + 1 - p.cropY * h) * p.scale;
+    const double barY = labelBarTop(slot);
+    if (bottomY >= barY - 0.5) return;
+    // 保持脸部大小与高度不变，只把“人脸以下”的身体区域纵向拉伸到木牌上边缘，消除底部空白
+    const double faceBottomSrc = p.faceSrc.isEmpty() ? h * 0.45 : (p.faceSrc.y() + p.faceSrc.height());
+    const double cropTop = p.cropY * h;
+    int split = int(std::ceil(faceBottomSrc)) + 1;
+    const int minSplit = int(std::floor(cropTop)) + 1;
+    if (split < minSplit) split = minSplit;
+    if (split > bottomRow) split = bottomRow;
+    if (split <= int(std::floor(cropTop)) || split > bottomRow) return;
+    p.stretchToBar = true;
+    p.stretchSplitRow = split;
+    p.stretchBottomRow = bottomRow;
+}
+
 QImage numberOverlay(const QImage& base)
 {
     if (base.isNull() || base.width() != 1080 || base.height() != 2191) return QImage();
@@ -435,7 +485,30 @@ void drawPhoto(QPainter& painter, const LineupPhoto& photo)
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
     if (photo.slot >= 0) painter.setClipRect(clipRect(photo.slot), Qt::IntersectClip);
-    painter.drawImage(photoRect(photo), photo.image, sourceRect(photo));
+    if (photo.stretchToBar && photo.slot >= 0 && photo.stretchSplitRow > 0
+        && photo.stretchBottomRow >= photo.stretchSplitRow)
+    {
+        const QImage& im = photo.image;
+        const int w = im.width(), h = im.height();
+        const double sx0 = photo.cropX * w, sy0 = photo.cropY * h, sw = photo.cropW * w;
+        const int split = photo.stretchSplitRow;
+        const int bottom = photo.stretchBottomRow + 1;
+        const double left = photo.x;
+        const double width = sw * photo.scale;
+        const double splitY = photo.y + (split - sy0) * photo.scale;
+        const double barY = labelBarTop(photo.slot);
+        // 上半部分（含脸）保持等比；下半部分（脸以下）只纵向拉伸到木牌上边缘
+        const QRectF dstTop(left, photo.y, width, splitY - photo.y);
+        const QRectF srcTop(sx0, sy0, sw, split - sy0);
+        if (dstTop.height() > 0.001 && srcTop.height() > 0.001)
+            painter.drawImage(dstTop, im, srcTop);
+        const QRectF dstLower(left, splitY, width, barY - splitY);
+        const QRectF srcLower(sx0, split, sw, bottom - split);
+        if (dstLower.height() > 0.001 && srcLower.height() > 0.001)
+            painter.drawImage(dstLower, im, srcLower);
+    }
+    else
+        painter.drawImage(photoRect(photo), photo.image, sourceRect(photo));
     painter.restore();
 }
 

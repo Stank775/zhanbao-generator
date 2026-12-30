@@ -328,7 +328,9 @@ void MainWindow::buildUi()
     // ---------- 顶部品牌栏 ----------
     QWidget* header = new QWidget(central);
     header->setObjectName(QStringLiteral("headerBar"));
-    header->setStyleSheet(QStringLiteral("QWidget#headerBar { background: #115E59; }"));
+    header->setStyleSheet(QStringLiteral(
+        "QWidget#headerBar { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0A4641, stop:0.5 #0F655D, stop:1 #12857A);"
+        " border-bottom: 2px solid #C8A253; }"));
     header->setFixedHeight(64);
     QHBoxLayout* hl = new QHBoxLayout(header);
     hl->setContentsMargins(18, 0, 18, 0);
@@ -373,8 +375,10 @@ void MainWindow::buildUi()
     btnPaths->setCursor(Qt::PointingHandCursor);
     btnPaths->setFixedHeight(30);
     btnPaths->setStyleSheet(QStringLiteral(
-        "QPushButton { background: #0F4F4A; color: #E6FFFB; border: 1px solid #3C8E87; border-radius: 6px; padding: 4px 14px; }"
-        "QPushButton:hover { background: #166D66; }"));
+        "QPushButton { background: rgba(255,255,255,28); color: #F0FFFC; border: 1px solid rgba(255,255,255,110);"
+        " border-radius: 15px; padding: 5px 16px; font-weight: bold; }"
+        "QPushButton:hover { background: rgba(255,255,255,55); border-color: rgba(255,255,255,180); }"
+        "QPushButton:pressed { background: rgba(0,0,0,35); }"));
     connect(btnPaths, &QPushButton::clicked, this, [this]() { openPathSettings(); });
     hl->addWidget(btnPaths);
     hl->addStretch(1);
@@ -903,7 +907,7 @@ QWidget* MainWindow::buildLineupPage()
     // ---------- 出战表木牌内容（独立设置） ----------
     CardWidget* cMeta = new CardWidget(QStringLiteral("出战表木牌内容（独立设置）"), page);
     {
-        m_chkLpCustomMeta = new QCheckBox(QStringLiteral("使用独立木牌内容（关闭则跟随「内容」页）"));
+        m_chkLpCustomMeta = new QCheckBox(QStringLiteral("使用独立木牌内容（可直接编辑下面两行；关闭则跟随「内容」页）"));
         cMeta->body->addWidget(m_chkLpCustomMeta);
         QHBoxLayout* h1 = row();
         QLabel* l1 = makeLabel(QStringLiteral("木牌第一行")); l1->setFixedWidth(96);
@@ -1003,7 +1007,7 @@ QWidget* MainWindow::buildLineupPage()
         cPhoto->body->addWidget(makeMuted(QStringLiteral(
             "拖动照片：自动吸附木牌上边缘与槽位中线（Alt 暂停）；滚轮缩放照片，Ctrl+滚轮缩放画布，空白处拖动平移。\n"
             "裁切模式：在选中照片上拖拽选择保留区域；照片只在各自槽位内显示，木牌/姓名/logo 在照片上层。\n"
-            "面部大小：按 faces.json 统一到目标脸宽 72px（78%–150%）；脸部高度：脸部中心距木牌上边缘 155px（关闭统一高度后可手动调 Y）。\n"
+            "面部大小：所有照片按 faces.json 统一到目标脸宽 72px（78%–200%，开启时缩放锁定）；脸部高度：脸部中心距木牌上边缘 140px，只拉伸脸以下身体补齐底部空白，保证与木牌紧贴（关闭后手动调 Y）。\n"
             "门派 Logo：自动统一可见大小（√面积≈105）并避让人脸；可在「Logo」页整体/单门派缩放。\n"
             "X/Y/缩放/裁切按选手名保存到 lineup.photos；手动调整优先于自动缩放。")));
     }
@@ -1220,8 +1224,8 @@ void MainWindow::updateLineupMetaUi()
     const bool custom = m_chkLpCustomMeta->isChecked();
     const bool old = m_suppressLineup;
     m_suppressLineup = true;
-    m_edLpMeta1->setEnabled(custom);
-    m_edLpMeta2->setEnabled(custom);
+    m_edLpMeta1->setEnabled(true);
+    m_edLpMeta2->setEnabled(true);
     if (!custom)
     {
         QString a, b, c;
@@ -1239,7 +1243,7 @@ void MainWindow::loadLineupPhotoUi()
     bool ok = m_lineupSelected >= 0 && m_lineupSelected < m_lineupPhotos.size();
     m_spLpX->setEnabled(ok);
     m_spLpY->setEnabled(ok && !m_cfg.lineup.auto_face_height);
-    m_spLpScale->setEnabled(ok);
+    m_spLpScale->setEnabled(ok && !m_cfg.lineup.auto_face_size);
     m_btnLpReset->setEnabled(ok);
     m_btnLpClearCrop->setEnabled(ok);
     if (ok)
@@ -1434,30 +1438,34 @@ void MainWindow::attachEvents()
             m_cfg.lineup.custom_meta = on;
             if (on)
             {
-                QString a, b, c; composeLines(a, b, c);
-                m_suppressLineup = true;
-                m_edLpMeta1->setText(m_cfg.lineup.meta1.isEmpty() ? a : m_cfg.lineup.meta1);
-                m_edLpMeta2->setText(m_cfg.lineup.meta2.isEmpty() ? b : m_cfg.lineup.meta2);
-                m_suppressLineup = false;
+                // 勾选时以当前显示的两行文字作为独立内容的起点（字段本身始终可编辑）
                 m_cfg.lineup.meta1 = m_edLpMeta1->text();
                 m_cfg.lineup.meta2 = m_edLpMeta2->text();
             }
-            updateLineupMetaUi();
+            else updateLineupMetaUi();
             if (m_rbLineup->isChecked()) schedulePreviewForce();
             scheduleSave();
         });
-        connect(m_edLpMeta1, &QLineEdit::textChanged, this, [this](const QString& t) {
-            if (m_loading || m_suppressLineup || !m_chkLpCustomMeta->isChecked()) return;
-            m_cfg.lineup.meta1 = t;
-            if (m_rbLineup->isChecked()) schedulePreviewForce();
-            scheduleSave();
-        });
-        connect(m_edLpMeta2, &QLineEdit::textChanged, this, [this](const QString& t) {
-            if (m_loading || m_suppressLineup || !m_chkLpCustomMeta->isChecked()) return;
-            m_cfg.lineup.meta2 = t;
-            if (m_rbLineup->isChecked()) schedulePreviewForce();
-            scheduleSave();
-        });
+        auto bindMetaEdit = [this](QLineEdit* ed, QString* target) {
+            connect(ed, &QLineEdit::textChanged, this, [this, target](const QString& t) {
+                if (m_loading || m_suppressLineup) return;
+                if (!m_cfg.lineup.custom_meta)
+                {
+                    // 字段始终可编辑：第一次输入时自动切换到独立内容
+                    m_cfg.lineup.custom_meta = true;
+                    m_suppressLineup = true;
+                    m_chkLpCustomMeta->setChecked(true);
+                    m_suppressLineup = false;
+                    m_cfg.lineup.meta1 = m_edLpMeta1->text();
+                    m_cfg.lineup.meta2 = m_edLpMeta2->text();
+                }
+                else *target = t;
+                if (m_rbLineup->isChecked()) schedulePreviewForce();
+                scheduleSave();
+            });
+        };
+        bindMetaEdit(m_edLpMeta1, &m_cfg.lineup.meta1);
+        bindMetaEdit(m_edLpMeta2, &m_cfg.lineup.meta2);
 
         connect(m_cbLpBase, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
             if (m_loading || m_suppressLineup) return;
@@ -2151,9 +2159,11 @@ void MainWindow::buildLineupData(QString& line1, QString& line2, QVector<LineupP
             ph.cropX = c.crop_x; ph.cropY = c.crop_y; ph.cropW = c.crop_w; ph.cropH = c.crop_h;
             ph.overridden = true;
         }
-        // 脸部高度统一：所有照片的脸部中心对齐到木牌上方 155px（保留手动 X/缩放/裁切）
+        // 面部大小统一：开启后对所有照片使用按脸宽计算的自动缩放（手动 X/裁切仍保留）
+        if (m_cfg.lineup.auto_face_size) ph.scale = ph.autoScale;
+        // 脸部高度统一：所有照片的脸部中心对齐到木牌上方 140px；并只拉伸脸以下身体补齐底部空白
         if (m_cfg.lineup.auto_face_height)
-            ph.y = Lineup::alignedFaceY(ph, i);
+            Lineup::applyAutoFaceHeight(ph, i);
         photos.append(ph);
     }
     layoutLineupLogos(photos, logos);
@@ -2399,8 +2409,8 @@ void MainWindow::applyLineupPhotoFromUi()
     if (p.image.isNull()) return;
     p.x = m_spLpX->value();
     p.y = m_spLpY->value();
-    p.scale = m_spLpScale->value() / 100.0;
-    if (m_cfg.lineup.auto_face_height) p.y = Lineup::alignedFaceY(p, m_lineupSelected);
+    p.scale = m_cfg.lineup.auto_face_size ? p.autoScale : (m_spLpScale->value() / 100.0);
+    if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, m_lineupSelected);
     p.overridden = true;
     LineupPhotoCfg c;
     c.x = p.x; c.y = p.y; c.scale = p.scale;
@@ -2433,12 +2443,12 @@ void MainWindow::onLineupPhotoChanged(int index, double x, double y, double scal
 {
     if (index < 0 || index >= m_lineupPhotos.size()) return;
     LineupPhoto& p = m_lineupPhotos[index];
-    p.x = x; p.y = y; p.scale = scale;
+    p.x = x; p.y = y; p.scale = m_cfg.lineup.auto_face_size ? p.autoScale : scale;
     p.cropX = cropX; p.cropY = cropY; p.cropW = cropW; p.cropH = cropH;
-    if (m_cfg.lineup.auto_face_height) p.y = Lineup::alignedFaceY(p, index);
+    if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, index);
     p.overridden = true;
     LineupPhotoCfg c;
-    c.x = x; c.y = p.y; c.scale = scale;
+    c.x = x; c.y = p.y; c.scale = p.scale;
     c.crop_x = cropX; c.crop_y = cropY; c.crop_w = cropW; c.crop_h = cropH;
     m_cfg.lineup.photos[p.key] = c;
     // 照片位置/缩放/裁切变化会改变人脸位置：实时重算该槽位 logo 的避让位置
@@ -2456,7 +2466,8 @@ void MainWindow::resetSelectedPhoto()
                                          p.opaqueTop, p.opaqueBottom);
     p.x = dr.x(); p.y = dr.y(); p.scale = p.autoScale;
     p.cropX = 0; p.cropY = 0; p.cropW = 1.0; p.cropH = 1.0;
-    if (m_cfg.lineup.auto_face_height) p.y = Lineup::alignedFaceY(p, m_lineupSelected);
+    if (m_cfg.lineup.auto_face_size) p.scale = p.autoScale;
+    if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, m_lineupSelected);
     p.overridden = false;
     m_cfg.lineup.photos.remove(p.key);
     layoutLineupLogos(m_lineupPhotos, m_lineupLogos);
@@ -2470,7 +2481,8 @@ void MainWindow::clearSelectedCrop()
     if (m_lineupSelected < 0 || m_lineupSelected >= m_lineupPhotos.size()) return;
     LineupPhoto& p = m_lineupPhotos[m_lineupSelected];
     p.cropX = 0; p.cropY = 0; p.cropW = 1.0; p.cropH = 1.0;
-    if (m_cfg.lineup.auto_face_height) p.y = Lineup::alignedFaceY(p, m_lineupSelected);
+    if (m_cfg.lineup.auto_face_size) p.scale = p.autoScale;
+    if (m_cfg.lineup.auto_face_height) Lineup::applyAutoFaceHeight(p, m_lineupSelected);
     p.overridden = true;
     LineupPhotoCfg c;
     c.x = p.x; c.y = p.y; c.scale = p.scale;

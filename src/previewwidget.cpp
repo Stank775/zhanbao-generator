@@ -513,25 +513,12 @@ void PreviewWidget::paintEvent(QPaintEvent*)
 
     if (m_lineupMode)
     {
-        // 照片（与最终生成使用同一组坐标/缩放/裁切）
-        for (int i = 0; i < m_photos.size(); ++i)
-        {
-            const LineupPhoto& ph = m_photos[i];
-            if (ph.image.isNull()) continue;
-            QRectF ir = Lineup::photoRect(ph);
-            QRectF wr(ox + ir.x() * m_zoom, oy + ir.y() * m_zoom, ir.width() * m_zoom, ir.height() * m_zoom);
-            p.save();
-            if (ph.slot >= 0)
-            {
-                // 与最终生成一致：照片裁剪在各自槽位内（不压住标题牌、姓名木牌与相邻列）
-                QRectF cr = Lineup::clipRect(ph.slot);
-                QRectF cw(ox + cr.x() * m_zoom, oy + cr.y() * m_zoom, cr.width() * m_zoom, cr.height() * m_zoom);
-                p.setClipRect(cw, Qt::IntersectClip);
-            }
-            p.setRenderHint(QPainter::SmoothPixmapTransform, m_zoom < 2.0);
-            p.drawImage(wr, ph.image, Lineup::sourceRect(ph));
-            p.restore();
-        }
+        // 照片（与最终生成使用同一套坐标/缩放/裁切/底部贴合逻辑）
+        p.save();
+        p.translate(ox, oy);
+        p.scale(m_zoom, m_zoom);
+        for (const LineupPhoto& ph : m_photos) Lineup::drawPhoto(p, ph);
+        p.restore();
         // 门派 logo（位于照片上方；位置/缩放由 LineupPhoto::logoRect 给出，已避让人脸）
         for (int i = 0; i < m_photos.size(); ++i)
         {

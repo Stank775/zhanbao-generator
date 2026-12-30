@@ -26,6 +26,9 @@ struct LineupPhoto
     QString faction;       // 门派名（用于出战表 logo 缩放覆盖与显示）
     QRectF faceSrc;        // 源图人脸矩形（检测值；无人脸数据时为估算值）
     bool faceDetected = false;
+    bool stretchToBar = false; // 人物底部高于木牌时，仅拉伸人脸以下区域补齐底部空白
+    int stretchSplitRow = -1;  // 源图分割行（人脸下方）
+    int stretchBottomRow = -1; // 源图最后一个不透明行
     QRectF logoRect;       // 画布坐标下的 logo 可见内容矩形（已统一大小/避让人脸；空表示不画）
     bool logoAdjusted = false; // 是否因避让人脸而移动/缩小
     int opaqueTop = -1;    // 源图不透明内容首行（alpha>16）
@@ -55,8 +58,8 @@ namespace Lineup
     // 自动面部大小：统一到目标人脸宽度，缩放限制在 [kFaceMinScale, kFaceMaxScale]
     constexpr double kFaceTargetWidth = 72.0;
     constexpr double kFaceMinScale = 0.78;
-    constexpr double kFaceMaxScale = 1.50;
-    constexpr double kFaceCenterAboveBar = 155.0; // 脸部中心距姓名木牌上边缘的目标高度
+    constexpr double kFaceMaxScale = 2.00;
+    constexpr double kFaceCenterAboveBar = 140.0; // 脸部中心距姓名木牌上边缘的目标高度
     // 出战表门派 logo：统一可见内容面积（sqrt(w*h)）并避让人脸
     constexpr double kLogoTargetSize = 105.0;
     constexpr double kLogoFaceGap = 8.0;
@@ -74,6 +77,7 @@ namespace Lineup
     double contentBottomY(const LineupPhoto& p);         // 当前显示内容可见底边（画布坐标，吸附用）
     double faceAutoScale(double faceW);                  // 按人脸宽度计算默认缩放
     double alignedFaceY(const LineupPhoto& p, int slot); // 统一脸部高度时的照片 y
+    void applyAutoFaceHeight(LineupPhoto& p, int slot);  // 统一脸部高度，并确保人物底部贴住木牌（必要时微调缩放）
     QImage numberOverlay(const QImage& base);            // 从底图提取 1–12 数字标号，透明图层（画在照片之上）
     QHash<QString, LineupFace> loadFaces(const QString& photoDir); // 读取照片目录下 faces.json
     QPointF logoTopLeft(int slot);
