@@ -21,6 +21,8 @@ const double kLabelCx[4][3] = {
 const double kLabelCy[4] = {958, 1275, 1586, 1903};
 const double kLogoX[3] = {300, 600, 889};
 const double kLogoY[4] = {658, 988, 1318, 1628};
+// 出战表 logo 首选可见内容右边缘（原 126 宽 logo 的左 300/600/889 + 126）
+const double kLogoRight[3] = {426, 726, 1015};
 // 姓名木牌（暗色条）上/下边缘 y（底图量取）
 const double kBarTop[4] = {925, 1241, 1555, 1869};
 const double kBarBottom[4] = {991, 1307, 1623, 1935};
@@ -196,6 +198,149 @@ QSizeF logoSize(const QSize& logoPx)
         w = h * logoPx.width() / double(logoPx.height());
     }
     return QSizeF(w, h);
+}
+
+double logoRight(int slot)
+{
+    slot = qBound(0, slot, kSlots - 1);
+    return kLogoRight[slot % 3];
+}
+
+double logoTop(int slot)
+{
+    slot = qBound(0, slot, kSlots - 1);
+    return kLogoY[slot / 3];
+}
+
+QRectF opaqueRect(const QImage& img)
+{
+    if (img.isNull() || img.width() <= 0 || img.height() <= 0) return QRectF();
+    const QImage im = img.format() == QImage::Format_ARGB32 ? img : img.convertToFormat(QImage::Format_ARGB32);
+    int left = im.width(), right = -1, top = im.height(), bottom = -1;
+    for (int y = 0; y < im.height(); ++y)
+    {
+        const QRgb* line = reinterpret_cast<const QRgb*>(im.constScanLine(y));
+        for (int x = 0; x < im.width(); ++x)
+        {
+            if (qAlpha(line[x]) > 16)
+            {
+                if (x < left) left = x;
+                if (x > right) right = x;
+                if (y < top) top = y;
+                if (y > bottom) bottom = y;
+            }
+        }
+    }
+    if (right < left || bottom < top) return QRectF();
+    return QRectF(left, top, right - left + 1, bottom - top + 1);
+}
+
+QRectF defaultFaceSrc(const QSize& src, int opaqueTop, int opaqueBottom)
+{
+    int w = src.width() > 0 ? src.width() : 240;
+    int h = src.height() > 0 ? src.height() : 261;
+    int top = (opaqueTop >= 0 && opaqueTop < h) ? opaqueTop : 0;
+    int bottom = (opaqueBottom >= 0 && opaqueBottom < h) ? opaqueBottom : h - 1;
+    if (bottom < top) { top = 0; bottom = h - 1; }
+    double contentH = double(bottom - top + 1);
+    double side = w * 0.30; // 240 宽照片约 72px，与统一后的脸宽一致
+    double fy = top + contentH * 0.10;
+    if (fy + side > bottom + 1.0) fy = bottom + 1.0 - side;
+    if (fy < top) fy = top;
+    return QRectF((w - side) / 2.0, fy, side, side);
+}
+
+QRectF faceRect(const LineupPhoto& p)
+{
+    if (p.image.isNull() || p.faceSrc.isEmpty() || !(p.scale > 0.0)) return QRectF();
+    const QSize s = p.image.size();
+    QRectF r(p.x + (p.faceSrc.x() - p.cropX * s.width()) * p.scale,
+             p.y + (p.faceSrc.y() - p.cropY * s.height()) * p.scale,
+             p.faceSrc.width() * p.scale, p.faceSrc.height() * p.scale);
+    r = r.intersected(photoRect(p));
+    if (p.slot >= 0) r = r.intersected(clipRect(p.slot));
+    return r;
+}
+
+QRectF layoutLogo(int slot, const QSize& logoPx, bool autoUniform, double manualScale,
+                  const QRectF& face, bool& adjusted)
+{
+    adjusted = false;
+    slot = qBound(0, slot, kSlots - 1);
+    const double lw = logoPx.width(), lh = logoPx.height();
+    if (!(lw > 0.0) || !(lh > 0.0)) return QRectF();
+    double k;
+    if (autoUniform)
+        k = kLogoTargetSize / std::sqrt(lw * lh); // 可见面积统一：sqrt(w*h) = 105
+    else
+    {
+        k = 126.0 / lw; // 关闭自动统一时：沿用原规则（宽 126，高不超过 140）
+        if (lh * k > 140.0) k = 140.0 / lh;
+    }
+    k *= qBound(0.2, manualScale, 2.0);
+    double w = lw * k, h = lh * k;
+    const double margin = 8.0;
+    const double rightLimit = 1080.0 - margin;
+    double right = qMin(logoRight(slot), rightLimit);
+    double x = right - w;
+    double y = logoTop(slot);
+    // 避让人脸：auto 模式下若与可见人脸重叠，优先把 logo 向右移出人脸，右侧空间不足时缩小
+    if (autoUniform && face.isValid() && !face.isEmpty())
+    {
+        const double gap = kLogoFaceGap;
+        auto overlaps = [&](const QRectF& lr) {
+            return !(lr.right() + gap <= face.left() || lr.left() >= face.right() + gap ||
+                     lr.bottom() + gap <= face.top() || lr.top() >= face.bottom() + gap);
+        };
+        QRectF lr(x, y, w, h);
+        if (overlaps(lr))
+        {
+            const double nx = face.right() + gap;
+            const double avail = rightLimit - nx;
+            if (avail > 20.0)
+            {
+                if (w > avail)
+                {
+                    const double f = avail / w;
+                    w *= f;
+                    h *= f;
+                }
+                x = nx;
+                lr = QRectF(x, y, w, h);
+                adjusted = true;
+            }
+            else
+            {
+                // 右侧放不下，再检查是否能放在人脸左侧（仍保持在槽位内）
+                const double lx = face.left() - gap - w;
+                const double minLeft = qMax(margin, logoRight(slot) - 240.0);
+                if (lx >= minLeft)
+                {
+                    x = lx;
+                    lr = QRectF(x, y, w, h);
+                    adjusted = true;
+                }
+                else
+                {
+                    return QRectF(); // 没有不遮挡的位置则不绘制该 logo
+                }
+            }
+        }
+    }
+    if (x < margin)
+    {
+        x = margin;
+    }
+    if (x + w > rightLimit)
+    {
+        const double f = (rightLimit - x) / w;
+        if (!(f > 0.05)) return QRectF();
+        w *= f;
+        h *= f;
+        adjusted = true;
+    }
+    if (y < 0) y = 0;
+    return QRectF(x, y, w, h);
 }
 
 QPointF metaCenter(int line)

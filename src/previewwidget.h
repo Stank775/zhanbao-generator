@@ -37,7 +37,7 @@ public:
     void setLineupCropMode(bool on);
     bool lineupCropMode() const { return m_cropMode; }
     void setLineupPhotos(const QVector<LineupPhoto>& photos);
-    void setLineupFront(const QImage& img);
+    void setLineupLogos(const QVector<QImage>& logos);
     void setSelectedPhoto(int index);
     int selectedPhoto() const { return m_selectedPhoto; }
 
@@ -79,7 +79,7 @@ private:
     bool m_lineupMode = false;
     bool m_cropMode = false;
     QVector<LineupPhoto> m_photos;
-    QImage m_lineupFront;      // 门派 logo + 姓名（透明前景层，画在照片上方）
+    QVector<QImage> m_logos;   // 与 m_photos 等长的可见内容 logo（裁剪透明边后）
     int m_selectedPhoto = -1;
     int m_dragPhoto = -1;
     bool m_cropDrag = false;

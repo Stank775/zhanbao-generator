@@ -665,44 +665,35 @@ QImage renderFaction(const QString& basePath, const QVector<FactionGroup>& group
 
 namespace
 {
-void drawLineupFront(QPainter& p, const LineupRenderData& data, const QMap<QString, StyleCfg>& styles)
+void drawLineupNames(QPainter& p, const LineupRenderData& data, const QMap<QString, StyleCfg>& styles)
 {
     const int n = qMin(data.photos.size(), Lineup::kSlots);
     for (int i = 0; i < n; ++i)
     {
-        const LineupPhoto& ph = data.photos[i];
-        const QImage& logo = data.logos.value(i);
-        if (!logo.isNull())
-        {
-            QPointF tl = Lineup::logoTopLeft(i);
-            QSizeF sz = Lineup::logoSize(logo.size());
-            p.save();
-            p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-            p.drawImage(QRectF(tl, sz), logo);
-            p.restore();
-        }
+        const LineupPhoto& ph = data.photos.at(i);
         QPointF c = Lineup::labelCenter(i);
         TextDraw::draw(p, ph.name, styles[K_LINEUP_NAME], c.x(), c.y(), QStringLiteral("mm"), 210.0, 1.0);
     }
 }
+
+void drawLineupLogos(QPainter& p, const LineupRenderData& data)
+{
+    const int n = qMin(data.photos.size(), Lineup::kSlots);
+    for (int i = 0; i < n; ++i)
+    {
+        const QImage& logo = data.logos.value(i);
+        const QRectF r = data.photos.at(i).logoRect;
+        if (logo.isNull() || r.isEmpty()) continue;
+        p.save();
+        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p.drawImage(r, logo);
+        p.restore();
+    }
+}
 } // namespace
 
-QImage renderLineupFront(const LineupRenderData& data, const QMap<QString, StyleCfg>& stylesIn)
-{
-    const QMap<QString, StyleCfg> styles = mergeStyles(stylesIn);
-    QImage bmp(1080, 2191, QImage::Format_ARGB32_Premultiplied);
-    bmp.fill(Qt::transparent);
-    QPainter p(&bmp);
-    p.setRenderHint(QPainter::Antialiasing, true);
-    p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    p.setRenderHint(QPainter::TextAntialiasing, true);
-    drawLineupFront(p, data, styles);
-    p.end();
-    return bmp;
-}
-
 QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool drawMeta,
-                    const QMap<QString, StyleCfg>& stylesIn, bool includePhotos, bool includeFront)
+                    const QMap<QString, StyleCfg>& stylesIn, bool includePhotos, bool includeLogos)
 {
     const QMap<QString, StyleCfg> styles = mergeStyles(stylesIn);
     const QImage src = loadBitmap(basePath);
@@ -715,19 +706,22 @@ QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool 
     p.setRenderHint(QPainter::SmoothPixmapTransform, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
     p.drawImage(0, 0, src);
-    // 照片先画（各自裁剪在槽位内），标题木牌、姓名木牌、logo 与姓名都在照片上层
-    if (includePhotos)
-    {
-        const int n = qMin(data.photos.size(), Lineup::kSlots);
-        for (int i = 0; i < n; ++i) Lineup::drawPhoto(p, data.photos[i]);
-    }
     if (drawMeta)
     {
         QPointF c1 = Lineup::metaCenter(1), c2 = Lineup::metaCenter(2);
         TextDraw::draw(p, data.line1, styles[K_LINEUP_META1], c1.x(), c1.y(), QStringLiteral("mm"), 800.0, 1.0);
         TextDraw::draw(p, data.line2, styles[K_LINEUP_META2], c2.x(), c2.y(), QStringLiteral("mm"), 820.0, 1.0);
     }
-    if (includeFront) drawLineupFront(p, data, styles);
+    // 姓名在照片上层（照片按槽位裁剪，不会覆盖姓名木牌）
+    drawLineupNames(p, data, styles);
+    // 照片各自裁剪在槽位内
+    if (includePhotos)
+    {
+        const int n = qMin(data.photos.size(), Lineup::kSlots);
+        for (int i = 0; i < n; ++i) Lineup::drawPhoto(p, data.photos[i]);
+    }
+    // 门派 logo 位于照片上层；位置/缩放由 Lineup::layoutLogo 统一计算（避让人脸）
+    if (includeLogos) drawLineupLogos(p, data);
     p.end();
     return bmp;
 }

@@ -101,6 +101,7 @@ private:
     QHash<QString, RosterEntry> getRoster();
     void buildLineupData(QString& line1, QString& line2, QVector<LineupPhoto>& photos,
                          QVector<QImage>& logos, QStringList& warnings);
+    void layoutLineupLogos(QVector<LineupPhoto>& photos, const QVector<QImage>& logos) const;
     QString lineupOutputDir() const;
     void openLineupOutDir();
     void composeLines(QString& line1, QString& line2, QString& fline) const;
@@ -214,6 +215,7 @@ private:
     QCheckBox* m_chkLpMakeFeed = nullptr;
     QCheckBox* m_chkLpCropMode = nullptr;
     QCheckBox* m_chkLpAutoFace = nullptr;
+    QCheckBox* m_chkLpAutoLogo = nullptr;
     QSpinBox* m_spLpX = nullptr;
     QSpinBox* m_spLpY = nullptr;
     QSpinBox* m_spLpScale = nullptr;

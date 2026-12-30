@@ -23,6 +23,11 @@ struct LineupPhoto
     bool overridden = false;
     double faceW = 0;      // 源图人脸宽度（faces.json；0 表示未检测到/无索引）
     double autoScale = 1.0; // 按人脸宽度计算的默认缩放
+    QString faction;       // 门派名（用于出战表 logo 缩放覆盖与显示）
+    QRectF faceSrc;        // 源图人脸矩形（检测值；无人脸数据时为估算值）
+    bool faceDetected = false;
+    QRectF logoRect;       // 画布坐标下的 logo 可见内容矩形（已统一大小/避让人脸；空表示不画）
+    bool logoAdjusted = false; // 是否因避让人脸而移动/缩小
     int opaqueTop = -1;    // 源图不透明内容首行（alpha>16）
     int opaqueBottom = -1; // 源图不透明内容末行
 };
@@ -51,6 +56,9 @@ namespace Lineup
     constexpr double kFaceTargetWidth = 72.0;
     constexpr double kFaceMinScale = 0.78;
     constexpr double kFaceMaxScale = 1.50;
+    // 出战表门派 logo：统一可见内容面积（sqrt(w*h)）并避让人脸
+    constexpr double kLogoTargetSize = 105.0;
+    constexpr double kLogoFaceGap = 8.0;
 
     QPointF labelCenter(int slot);                       // 编号(slot=0..11)的姓名木牌中心
     double labelBarTop(int slot);                        // 该槽位姓名木牌上边缘 y（吸附目标）
@@ -67,6 +75,14 @@ namespace Lineup
     QHash<QString, LineupFace> loadFaces(const QString& photoDir); // 读取照片目录下 faces.json
     QPointF logoTopLeft(int slot);
     QSizeF logoSize(const QSize& logoPx);                // logo 默认缩放到约 126 宽，最高 140
+    double logoRight(int slot);                          // logo 首选可见内容右边缘 x
+    double logoTop(int slot);                            // logo 首选可见内容顶边 y
+    QRectF opaqueRect(const QImage& img);                // 不透明内容包围盒（alpha>16）
+    QRectF defaultFaceSrc(const QSize& src, int opaqueTop, int opaqueBottom); // 无人脸数据时的估算人脸框（源图像素）
+    QRectF faceRect(const LineupPhoto& p);               // 当前照片可见人脸在画布中的矩形
+    // 计算 logo 可见内容绘制矩形：autoUniform=true 时统一可见面积并避让人脸；manualScale 为全局/单门派缩放倍数
+    QRectF layoutLogo(int slot, const QSize& logoSize, bool autoUniform, double manualScale,
+                      const QRectF& face, bool& adjusted);
     QPointF metaCenter(int line);                        // line=1/2：木牌两行文字中心
     void drawPhoto(QPainter& painter, const LineupPhoto& photo);
     QHash<QString, QString> buildPhotoIndex(const QString& dir, const QString& suffix);

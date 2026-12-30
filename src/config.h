@@ -100,6 +100,7 @@ struct LineupCfg
     bool use_feed = false;                   // 预览/主输出使用“带投食二维码”底图
     bool make_feed = true;                   // 生成时同时输出带投食二维码版本
     bool auto_face_size = true;              // 未手动调整的照片按人脸宽度自动统一缩放
+    bool auto_logo_size = true;              // 门派 logo 自动统一可见面积并避让人脸
     QMap<QString, LineupPhotoCfg> photos;    // key = 归一化选手名
 };
 

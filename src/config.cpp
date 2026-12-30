@@ -279,6 +279,7 @@ Config load(const QString& path, const QString& appDir)
         c.lineup.use_feed = jbool(lo, "use_feed", false);
         c.lineup.make_feed = jbool(lo, "make_feed", true);
         c.lineup.auto_face_size = jbool(lo, "auto_face_size", true);
+        c.lineup.auto_logo_size = jbool(lo, "auto_logo_size", true);
         if (lo.value("photos").isObject())
         {
             QJsonObject po = lo.value("photos").toObject();
@@ -380,6 +381,7 @@ bool save(const Config& c, const QString& path)
         o.insert("use_feed", c.lineup.use_feed);
         o.insert("make_feed", c.lineup.make_feed);
         o.insert("auto_face_size", c.lineup.auto_face_size);
+        o.insert("auto_logo_size", c.lineup.auto_logo_size);
         QJsonObject po;
         for (auto it = c.lineup.photos.constBegin(); it != c.lineup.photos.constEnd(); ++it)
             po.insert(it.key(), lineupPhotoToJson(it.value()));

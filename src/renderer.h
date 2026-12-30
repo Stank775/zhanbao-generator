@@ -70,11 +70,10 @@ QImage renderFaction(const QString& basePath, const QVector<FactionGroup>& group
                      bool drawMeta, const QMap<QString, StyleCfg>& styles,
                      const QMap<QString, RegionCfg>& regions, const GridCfg& grid);
 
-// 出战表：绘制顺序为 底图 → 照片（裁剪在各自槽位内）→ 两行文字 → 门派logo → 姓名，
-// 与参考成品一致（木牌、logo、姓名位于照片上层）。
-// includePhotos=false 用于预览背景；includeFront=false 时不含门派logo与姓名
-// （预览用 renderLineupFront 取得透明前景层，按 照片 → logo/姓名 的顺序叠加，保证所见即所得）。
+// 出战表：绘制顺序为 底图 → 两行文字 → 姓名 → 照片（裁剪在各自槽位内）→ 门派logo。
+// 标题木牌、姓名木牌、姓名都位于照片上层（照片裁剪保证不会覆盖它们）。
+// includePhotos=false / includeLogos=false 用于预览背景（底图+文字+姓名）；
+// 预览控件按 照片 → logo 的顺序叠加，logo 位置来自 LineupPhoto::logoRect。
 QImage renderLineup(const QString& basePath, const LineupRenderData& data, bool drawMeta,
-                    const QMap<QString, StyleCfg>& styles, bool includePhotos, bool includeFront = true);
-QImage renderLineupFront(const LineupRenderData& data, const QMap<QString, StyleCfg>& styles);
+                    const QMap<QString, StyleCfg>& styles, bool includePhotos, bool includeLogos = true);
 }

@@ -50,7 +50,7 @@ void PreviewWidget::setImage(const QImage& img, double zoom, double panx, double
 void PreviewWidget::clearImage()
 {
     m_image = QImage();
-    m_lineupFront = QImage();
+    m_logos.clear();
     m_zoom = 0;
     m_panX = m_panY = 0;
     m_userAdjusted = false;
@@ -165,7 +165,7 @@ void PreviewWidget::setLineupMode(bool on)
 {
     if (m_lineupMode == on) return;
     m_lineupMode = on;
-    if (!on) m_lineupFront = QImage();
+    if (!on) m_logos.clear();
     m_panning = false;
     m_rubber = false;
     m_dragPhoto = -1;
@@ -191,9 +191,9 @@ void PreviewWidget::setLineupPhotos(const QVector<LineupPhoto>& photos)
     update();
 }
 
-void PreviewWidget::setLineupFront(const QImage& img)
+void PreviewWidget::setLineupLogos(const QVector<QImage>& logos)
 {
-    m_lineupFront = img;
+    m_logos = logos;
     update();
 }
 
@@ -525,9 +525,18 @@ void PreviewWidget::paintEvent(QPaintEvent*)
             p.drawImage(wr, ph.image, Lineup::sourceRect(ph));
             p.restore();
         }
-        // 门派 logo 与姓名（透明前景层，位于照片上方）
-        if (!m_lineupFront.isNull())
-            p.drawImage(QRectF(ox, oy, w, h), m_lineupFront);
+        // 门派 logo（位于照片上方；位置/缩放由 LineupPhoto::logoRect 给出，已避让人脸）
+        for (int i = 0; i < m_photos.size(); ++i)
+        {
+            const LineupPhoto& ph = m_photos[i];
+            if (i >= m_logos.size() || m_logos[i].isNull() || ph.logoRect.isEmpty()) continue;
+            QRectF lr(ox + ph.logoRect.x() * m_zoom, oy + ph.logoRect.y() * m_zoom,
+                      ph.logoRect.width() * m_zoom, ph.logoRect.height() * m_zoom);
+            p.save();
+            p.setRenderHint(QPainter::SmoothPixmapTransform, m_zoom < 2.0);
+            p.drawImage(lr, m_logos[i]);
+            p.restore();
+        }
         // 选中照片的高亮框 + 标签
         if (m_selectedPhoto >= 0 && m_selectedPhoto < m_photos.size())
         {
