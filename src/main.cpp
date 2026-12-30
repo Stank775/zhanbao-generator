@@ -12,12 +12,13 @@
 #include <QLibraryInfo>
 #include "mainwindow.h"
 #include "ui.h"
+#include "version.h"
 
 int main(int argc, char** argv)
 {
     QApplication app(argc, argv);
-    QCoreApplication::setApplicationName(QStringLiteral("Zhanbao Generator"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("1.0.0"));
+    QCoreApplication::setApplicationName(QStringLiteral(ZB_APP_NAME));
+    QCoreApplication::setApplicationVersion(QStringLiteral(ZB_APP_VERSION));
     QCoreApplication::setOrganizationName(QStringLiteral("Zhanbao"));
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 
@@ -70,7 +71,8 @@ int main(int argc, char** argv)
             ts.setEncoding(QStringConverter::Utf8);
             ts << msg << "\n";
         }
-        QMessageBox::critical(nullptr, QStringLiteral("Zhanbao Generator"), QStringLiteral("程序出错：") + msg);
+        QMessageBox::critical(nullptr, QStringLiteral(ZB_APP_NAME) + QStringLiteral(" ") + QStringLiteral(ZB_APP_VERSION_TAG),
+                              QStringLiteral("程序出错：") + msg);
         return 1;
     }
 }

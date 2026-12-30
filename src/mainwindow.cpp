@@ -6,6 +6,7 @@
 #include "previewwidget.h"
 #include "outputbrowser.h"
 #include "xlsx.h"
+#include "version.h"
 #include <QApplication>
 #include <QWidget>
 #include <QVBoxLayout>
@@ -118,7 +119,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
         QStringLiteral("（第十二天）"), QStringLiteral("三"), QStringLiteral("疯狂星期天"),
         QStringLiteral("142.5")};
 
-    setWindowTitle(QStringLiteral("Zhanbao Generator"));
+    setWindowTitle(QStringLiteral(ZB_APP_NAME) + QStringLiteral(" ") + QStringLiteral(ZB_APP_VERSION_TAG));
     setWindowIcon(QIcon(QDir(m_appDir).filePath(QStringLiteral("图标.ico"))));
     setMinimumSize(1120, 720);
     resize(1500, 920);
@@ -288,13 +289,24 @@ void MainWindow::buildUi()
     QHBoxLayout* hl = new QHBoxLayout(header);
     hl->setContentsMargins(18, 0, 18, 0);
     hl->setSpacing(16);
-    QLabel* lblTitle = new QLabel(QStringLiteral("Zhanbao Generator"), header);
+    QLabel* lblTitle = new QLabel(QStringLiteral(ZB_APP_NAME), header);
     {
         QFont f = lblTitle->font();
         f.setPointSizeF(17);
         f.setBold(true);
         lblTitle->setFont(f);
         lblTitle->setStyleSheet(QStringLiteral("color: #FFFFFF;"));
+    }
+    QLabel* lblVer = new QLabel(QStringLiteral(ZB_APP_VERSION_TAG), header);
+    {
+        QFont f = lblVer->font();
+        f.setPointSizeF(8.5);
+        f.setBold(true);
+        lblVer->setFont(f);
+        lblVer->setStyleSheet(QStringLiteral(
+            "color: #D6F3EE; background: rgba(255,255,255,28);"
+            "border: 1px solid rgba(255,255,255,70); border-radius: 8px; padding: 1px 7px;"));
+        lblVer->setToolTip(QStringLiteral("版本 ") + QStringLiteral(ZB_APP_VERSION));
     }
     QLabel* lblSub = new QLabel(QStringLiteral("华山论剑 · 每日战报一键生成"), header);
     {
@@ -311,6 +323,7 @@ void MainWindow::buildUi()
         lblTag->setStyleSheet(QStringLiteral("color: #9FD9D1;"));
     }
     hl->addWidget(lblTitle);
+    hl->addWidget(lblVer);
     hl->addWidget(lblSub);
     hl->addStretch(1);
     hl->addWidget(lblTag);

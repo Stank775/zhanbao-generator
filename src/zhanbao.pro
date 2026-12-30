@@ -3,6 +3,7 @@ QT += zlib_private
 
 TEMPLATE = app
 TARGET = ZhanbaoGenerator
+VERSION = 1.0.0
 CONFIG += c++17 release
 CONFIG -= debug_and_release debug_and_release_target
 DESTDIR = $$PWD/release
