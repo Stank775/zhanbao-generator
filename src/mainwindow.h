@@ -19,6 +19,7 @@ class QLabel;
 class QTabWidget;
 class QTimer;
 class QRadioButton;
+class QDialog;
 class PreviewWidget;
 class SampleWidget;
 
@@ -44,11 +45,15 @@ private:
     RegionCfg scaledDefault(const QString& key) const;
     void buildUi();
     QWidget* buildContentPage();
+    QWidget* buildFactionPage();
     QWidget* buildStylePage();
     QWidget* buildGridPage();
     QWidget* buildLogoPage();
     QWidget* buildRegionPage();
     QWidget* buildLineupPage();
+    QWidget* buildLineupAdvancedPage();
+    void buildSettingsDialog();
+    void openAppearanceSettings(int tabIndex = 0);
     QWidget* wrapPage(QWidget* inner);
     void loadCfgToUi();
     void loadLogoIndivUi();
@@ -113,9 +118,13 @@ private:
     void openLineupOutDir();
     void composeLines(QString& line1, QString& line2, QString& fline) const;
     void updateLineupMetaUi();
+    void updateFactionInfoUi();
+    void updatePreviewModeLabel();
+    void syncPreviewModeFromTab(int tabIndex);
     void updatePreviewNow();
     void assignPreview(const QImage& img);
     void generate();
+    void generateFaction();
     void generateLineup();
 
     // ---------- 成员 ----------
@@ -127,9 +136,12 @@ private:
     QTimer* m_saveTimer = nullptr;
 
     QTabWidget* m_tabs = nullptr;
+    QDialog* m_settingsDialog = nullptr;
+    QTabWidget* m_settingsTabs = nullptr;
     PreviewWidget* m_preview = nullptr;
     QLabel* m_lblStatus = nullptr;
     QLabel* m_lblZoom = nullptr;
+    QLabel* m_lblPreviewMode = nullptr;
 
     // 预览工具条
     QRadioButton* m_rbPersonal = nullptr;
@@ -153,6 +165,7 @@ private:
     QLineEdit* m_edS3 = nullptr;
     QCheckBox* m_chkDrawMeta = nullptr;
     QCheckBox* m_chkMakeFaction = nullptr;
+    QLabel* m_lblFactionTitle = nullptr;
 
     // 样式页
     QComboBox* m_cbRegion = nullptr;

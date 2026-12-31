@@ -55,6 +55,7 @@ struct ViewCfg
 {
     double zoom = 0, panx = 0, pany = 0;
     int selected_tab = 0;
+    int workspace_mode = -1; // 新版三大工作区：0 个人积分 / 1 门派积分 / 2 出战表；-1 表示从旧配置迁移
     QString selected_region = QStringLiteral("personal_table");
     bool auto_refresh = true;
     bool show_regions = true;

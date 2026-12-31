@@ -267,6 +267,7 @@ Config load(const QString& path, const QString& appDir)
         c.view.panx = jnum(vo, "panx", 0);
         c.view.pany = jnum(vo, "pany", 0);
         c.view.selected_tab = int(jnum(vo, "selected_tab", 0));
+        c.view.workspace_mode = int(jnum(vo, "workspace_mode", -1));
         c.view.selected_region = jstr(vo, "selected_region", "personal_table");
         if (c.view.selected_region.isEmpty()) c.view.selected_region = "personal_table";
         c.view.auto_refresh = jbool(vo, "auto_refresh", true);
@@ -405,6 +406,7 @@ bool save(const Config& c, const QString& path)
         o.insert("panx", c.view.panx);
         o.insert("pany", c.view.pany);
         o.insert("selected_tab", c.view.selected_tab);
+        o.insert("workspace_mode", c.view.workspace_mode);
         o.insert("selected_region", c.view.selected_region);
         o.insert("auto_refresh", c.view.auto_refresh);
         o.insert("show_regions", c.view.show_regions);

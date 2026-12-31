@@ -53,6 +53,25 @@ QTabBar::tab:selected {
     border-bottom: 2px solid #0F766E;
 }
 QTabBar::tab:hover:!selected { background: rgba(255,253,248,130); color: #0F625C; }
+QTabWidget#mainTabs QTabBar::tab {
+    padding: 11px 12px; margin-right: 5px; min-width: 100px;
+    border-radius: 10px; font-size: 10pt;
+}
+QTabWidget#mainTabs QTabBar::tab:selected {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #159F92, stop:1 #0B6A62);
+    color: #FFFFFF; border: 1px solid #0A5B54; border-bottom: 2px solid #093F3A;
+}
+QTabWidget#mainTabs QTabBar::tab:hover:!selected { background: rgba(15,118,110,22); color: #0F625C; }
+QTabWidget#settingsTabs::pane { border-top: 1px solid #E4D7C0; background: transparent; }
+QTabWidget#settingsTabs QTabBar::tab { padding: 8px 15px; min-width: 68px; }
+QLabel#previewModeChip {
+    background: #E7F5F2; color: #0F625C; border: 1px solid #B6DED8;
+    border-radius: 12px; padding: 3px 11px; font-weight: bold;
+}
+QLabel#factionTitleReadout {
+    background: #F7F1E6; color: #2B241A; border: 1px solid #E0D5BF;
+    border-radius: 10px; padding: 12px 14px; font-size: 11pt; font-weight: bold;
+}
 QScrollArea { border: none; background: transparent; }
 QScrollArea > QWidget > QWidget { background: transparent; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }

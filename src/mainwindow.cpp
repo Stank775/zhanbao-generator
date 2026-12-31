@@ -22,6 +22,7 @@
 #include <QRadioButton>
 #include <QPushButton>
 #include <QTabWidget>
+#include <QTabBar>
 #include <QScrollArea>
 #include <QFrame>
 #include <QTimer>
@@ -103,6 +104,26 @@ QHBoxLayout* row()
     QHBoxLayout* h = new QHBoxLayout();
     h->setSpacing(8);
     return h;
+}
+
+CardWidget* makePageActionCard(QWidget* parent, const QString& title, const QString& subtitle,
+                               const QString& primaryText, const QString& openText,
+                               QPushButton*& primaryBtn, QPushButton*& openBtn)
+{
+    CardWidget* card = new CardWidget(title, parent);
+    if (!subtitle.isEmpty()) card->body->addWidget(makeMuted(subtitle, true));
+    QHBoxLayout* h = row();
+    primaryBtn = makeBtn(primaryText, true);
+    primaryBtn->setFixedHeight(38);
+    primaryBtn->setMinimumWidth(146);
+    openBtn = makeBtn(openText);
+    openBtn->setFixedHeight(38);
+    openBtn->setMinimumWidth(118);
+    h->addWidget(primaryBtn);
+    h->addWidget(openBtn);
+    h->addStretch(1);
+    card->body->addLayout(h);
+    return card;
 }
 } // namespace
 
@@ -354,35 +375,40 @@ void MainWindow::buildUi()
             "border: 1px solid rgba(255,255,255,70); border-radius: 8px; padding: 1px 7px;"));
         lblVer->setToolTip(QStringLiteral("版本 ") + QStringLiteral(ZB_APP_VERSION));
     }
-    QLabel* lblSub = new QLabel(QStringLiteral("华山论剑 · 每日战报一键生成"), header);
+    QLabel* lblSub = new QLabel(QStringLiteral("每日战报工作台"), header);
     {
         QFont f = lblSub->font();
         f.setPointSizeF(10);
         lblSub->setFont(f);
         lblSub->setStyleSheet(QStringLiteral("color: #BFE8E1;"));
     }
-    QLabel* lblTag = new QLabel(QStringLiteral("实时预览 · 区域框选 · 分区文字样式 · 网格定制 · 出战表 · Qt"), header);
-    {
-        QFont f = lblTag->font();
-        f.setPointSizeF(8.5);
-        lblTag->setFont(f);
-        lblTag->setStyleSheet(QStringLiteral("color: #9FD9D1;"));
-    }
     hl->addWidget(lblTitle);
     hl->addWidget(lblVer);
     hl->addWidget(lblSub);
+    hl->addStretch(1);
+    auto makeHeaderButton = [header](const QString& text) {
+        QPushButton* b = new QPushButton(text, header);
+        b->setCursor(Qt::PointingHandCursor);
+        b->setFixedHeight(31);
+        b->setStyleSheet(QStringLiteral(
+            "QPushButton { background: rgba(255,255,255,28); color: #F0FFFC; border: 1px solid rgba(255,255,255,105);"
+            " border-radius: 15px; padding: 5px 16px; font-weight: bold; }"
+            "QPushButton:hover { background: rgba(255,255,255,55); border-color: rgba(255,255,255,180); }"
+            "QPushButton:pressed { background: rgba(0,0,0,35); }"));
+        return b;
+    };
+    QPushButton* btnSettings = makeHeaderButton(QStringLiteral("样式与布局"));
+    connect(btnSettings, &QPushButton::clicked, this, [this]() { openAppearanceSettings(0); });
+    hl->addWidget(btnSettings);
     QPushButton* btnPaths = new QPushButton(QStringLiteral("路径设置"), header);
     btnPaths->setCursor(Qt::PointingHandCursor);
-    btnPaths->setFixedHeight(30);
-    btnPaths->setStyleSheet(QStringLiteral(
-        "QPushButton { background: rgba(255,255,255,28); color: #F0FFFC; border: 1px solid rgba(255,255,255,110);"
-        " border-radius: 15px; padding: 5px 16px; font-weight: bold; }"
-        "QPushButton:hover { background: rgba(255,255,255,55); border-color: rgba(255,255,255,180); }"
-        "QPushButton:pressed { background: rgba(0,0,0,35); }"));
+    btnPaths->setFixedHeight(31);
+    btnPaths->setStyleSheet(btnSettings->styleSheet());
     connect(btnPaths, &QPushButton::clicked, this, [this]() { openPathSettings(); });
     hl->addWidget(btnPaths);
-    hl->addStretch(1);
-    hl->addWidget(lblTag);
+    QPushButton* btnExit = makeHeaderButton(QStringLiteral("退出"));
+    connect(btnExit, &QPushButton::clicked, this, [this]() { close(); });
+    hl->addWidget(btnExit);
     root->addWidget(header);
 
     // ---------- 主体 ----------
@@ -397,6 +423,8 @@ void MainWindow::buildUi()
     QVBoxLayout* ll = new QVBoxLayout(left);
     ll->setContentsMargins(0, 0, 0, 0);
     m_tabs = new QTabWidget(left);
+    m_tabs->setObjectName(QStringLiteral("mainTabs"));
+    m_tabs->tabBar()->setExpanding(true);
     {
         QFont f = m_tabs->font();
         f.setPointSizeF(9.5);
@@ -404,11 +432,8 @@ void MainWindow::buildUi()
         m_tabs->setFont(f);
     }
     ll->addWidget(m_tabs);
-    m_tabs->addTab(wrapPage(buildContentPage()), QStringLiteral("内容"));
-    m_tabs->addTab(wrapPage(buildStylePage()), QStringLiteral("样式"));
-    m_tabs->addTab(wrapPage(buildGridPage()), QStringLiteral("网格"));
-    m_tabs->addTab(wrapPage(buildLogoPage()), QStringLiteral("Logo"));
-    m_tabs->addTab(wrapPage(buildRegionPage()), QStringLiteral("区域"));
+    m_tabs->addTab(wrapPage(buildContentPage()), QStringLiteral("个人积分"));
+    m_tabs->addTab(wrapPage(buildFactionPage()), QStringLiteral("门派积分"));
     m_tabs->addTab(wrapPage(buildLineupPage()), QStringLiteral("出战表"));
 
     // 右侧预览
@@ -422,17 +447,23 @@ void MainWindow::buildUi()
     QWidget* toolbar1 = new QWidget(previewCard);
     QHBoxLayout* t1 = row();
     t1->setContentsMargins(0, 0, 0, 0);
-    m_rbPersonal = new QRadioButton(QStringLiteral("个人积分"), toolbar1);
-    m_rbFaction = new QRadioButton(QStringLiteral("门派积分"), toolbar1);
-    m_rbLineup = new QRadioButton(QStringLiteral("出战表"), toolbar1);
+    // 预览类型由左侧工作区自动决定；单选框仅作为内部状态保留。
+    m_rbPersonal = new QRadioButton(toolbar1);
+    m_rbFaction = new QRadioButton(toolbar1);
+    m_rbLineup = new QRadioButton(toolbar1);
+    m_rbPersonal->hide();
+    m_rbFaction->hide();
+    m_rbLineup->hide();
     m_rbPersonal->setChecked(true);
+    m_lblPreviewMode = new QLabel(QStringLiteral("当前预览 · 个人积分"), toolbar1);
+    m_lblPreviewMode->setObjectName(QStringLiteral("previewModeChip"));
+    m_lblPreviewMode->setMinimumHeight(26);
     m_chkAutoRefresh = new QCheckBox(QStringLiteral("自动刷新"), toolbar1);
     m_chkAutoRefresh->setChecked(true);
     m_btnRefresh = makeBtn(QStringLiteral("刷新预览"));
     m_btnRefresh->setMinimumWidth(82);
-    t1->addWidget(m_rbPersonal);
-    t1->addWidget(m_rbFaction);
-    t1->addWidget(m_rbLineup);
+    t1->addWidget(m_lblPreviewMode);
+    t1->addSpacing(12);
     t1->addWidget(m_chkAutoRefresh);
     t1->addWidget(m_btnRefresh);
     t1->addStretch(1);
@@ -494,6 +525,7 @@ void MainWindow::buildUi()
     sl->addWidget(dot);
     sl->addWidget(m_lblStatus, 1);
     root->addWidget(statusBar);
+    buildSettingsDialog();
 }
 
 QWidget* MainWindow::buildContentPage()
@@ -503,10 +535,17 @@ QWidget* MainWindow::buildContentPage()
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(8);
 
-    v->addWidget(makeMuted(QStringLiteral("所有文件路径（当日积分表、底图、选手名单、输出目录、出战表素材/出战名单表等）统一在顶部「路径设置」中修改。")));
+    QPushButton* btnGen = nullptr;
+    QPushButton* btnOpenP = nullptr;
+    CardWidget* cTop = makePageActionCard(page, QStringLiteral("个人积分"),
+        QStringLiteral("每天在这里填写木牌文字；右侧预览会随编辑自动更新。"),
+        QStringLiteral("生成个人积分图"), QStringLiteral("打开个人输出"), btnGen, btnOpenP);
+    connect(btnGen, &QPushButton::clicked, this, [this]() { generate(); });
+    connect(btnOpenP, &QPushButton::clicked, this, [this]() { openOutDir(true); });
+    v->addWidget(cTop);
 
     // 木牌信息
-    CardWidget* cMeta = new CardWidget(QStringLiteral("木牌信息（手动填写）"), page);
+    CardWidget* cMeta = new CardWidget(QStringLiteral("木牌文字（每日内容）"), page);
     {
         QGridLayout* mg = new QGridLayout();
         mg->setHorizontalSpacing(8);
@@ -540,46 +579,63 @@ QWidget* MainWindow::buildContentPage()
         cMeta->body->addLayout(mg);
         cMeta->body->addWidget(makeMuted(QStringLiteral(
             "个人第一行 = 日期 时间 阶段 轮次 组别；第二行 = 第一局：… 第二局：… 第三局：…；门派第一行 = 日期 时间 阶段 轮次。\n"
-            "门派积分输出目录与个人输出目录在「Logo/输出」页单独设置。")));
+            "日期、时间、阶段、轮次也会用于门派积分标题；所有路径在顶部「路径设置」中修改。")));
     }
     v->addWidget(cMeta);
 
-    // 选项与操作
+    // 生成选项
     {
+        CardWidget* cOptions = new CardWidget(QStringLiteral("生成选项"), page);
         QHBoxLayout* chkRow = row();
-        m_chkDrawMeta = new QCheckBox(QStringLiteral("把上面的文字写到木牌上"));
+        m_chkDrawMeta = new QCheckBox(QStringLiteral("把木牌文字写到图片上"));
         m_chkMakeFaction = new QCheckBox(QStringLiteral("同时生成门派积分图"));
         chkRow->addWidget(m_chkDrawMeta);
         chkRow->addSpacing(20);
         chkRow->addWidget(m_chkMakeFaction);
         chkRow->addStretch(1);
-        v->addLayout(chkRow);
+        cOptions->body->addLayout(chkRow);
+        cOptions->body->addWidget(makeMuted(QStringLiteral(
+            "取消「把木牌文字写到图片上」可生成无标题版；勾选「同时生成门派积分图」时，会额外生成一张门派积分图。")));
+        v->addWidget(cOptions);
     }
+    v->addStretch(1);
+    return page;
+}
+
+QWidget* MainWindow::buildFactionPage()
+{
+    QWidget* page = new QWidget();
+    QVBoxLayout* v = new QVBoxLayout(page);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(8);
+
+    QPushButton* btnGen = nullptr;
+    QPushButton* btnOpenF = nullptr;
+    CardWidget* cTop = makePageActionCard(page, QStringLiteral("门派积分"),
+        QStringLiteral("门派积分不需要编辑木牌内容；标题自动使用个人积分页的日期、时间、阶段、轮次。"),
+        QStringLiteral("生成门派积分图"), QStringLiteral("打开门派输出"), btnGen, btnOpenF);
+    connect(btnGen, &QPushButton::clicked, this, [this]() { generateFaction(); });
+    connect(btnOpenF, &QPushButton::clicked, this, [this]() { openOutDir(false); });
+    v->addWidget(cTop);
+
+    CardWidget* cInfo = new CardWidget(QStringLiteral("门派积分的标题（自动读取）"), page);
     {
-        QHBoxLayout* btnRow = row();
-        QPushButton* btnGen = makeBtn(QStringLiteral("生成图片"), true);
-        btnGen->setFixedHeight(36);
-        btnGen->setMinimumWidth(116);
-        QPushButton* btnOpenP = makeBtn(QStringLiteral("打开个人输出"));
-        btnOpenP->setFixedHeight(32);
-        btnOpenP->setMinimumWidth(108);
-        QPushButton* btnOpenF = makeBtn(QStringLiteral("打开门派输出"));
-        btnOpenF->setFixedHeight(32);
-        btnOpenF->setMinimumWidth(108);
-        QPushButton* btnExit = makeBtn(QStringLiteral("退出"));
-        btnExit->setFixedHeight(32);
-        btnExit->setMinimumWidth(68);
-        btnRow->addWidget(btnGen);
-        btnRow->addWidget(btnOpenP);
-        btnRow->addWidget(btnOpenF);
-        btnRow->addStretch(1);
-        btnRow->addWidget(btnExit);
-        v->addLayout(btnRow);
-        connect(btnGen, &QPushButton::clicked, this, [this]() { generate(); });
-        connect(btnOpenP, &QPushButton::clicked, this, [this]() { openOutDir(true); });
-        connect(btnOpenF, &QPushButton::clicked, this, [this]() { openOutDir(false); });
-        connect(btnExit, &QPushButton::clicked, this, [this]() { close(); });
+        m_lblFactionTitle = new QLabel(QStringLiteral("当前标题：—"), page);
+        m_lblFactionTitle->setObjectName(QStringLiteral("factionTitleReadout"));
+        m_lblFactionTitle->setWordWrap(true);
+        cInfo->body->addWidget(m_lblFactionTitle);
+        cInfo->body->addWidget(makeMuted(QStringLiteral(
+            "门派积分没有第二行局型，也没有独立木牌文字输入；如需修改日期 / 时间 / 阶段 / 轮次，请到「个人积分」页填写。\n"
+            "门派积分表、门派底图、门派Logo目录和输出目录在顶部「路径设置」中修改；文字样式、网格、Logo缩放和区域布局在顶部「样式与布局」中修改。"), true));
+        QHBoxLayout* h = row();
+        QPushButton* btnGo = makeBtn(QStringLiteral("去个人积分页修改日期 / 轮次"));
+        btnGo->setFixedHeight(32);
+        h->addWidget(btnGo);
+        h->addStretch(1);
+        cInfo->body->addLayout(h);
+        connect(btnGo, &QPushButton::clicked, this, [this]() { m_tabs->setCurrentIndex(0); });
     }
+    v->addWidget(cInfo);
     v->addStretch(1);
     return page;
 }
@@ -904,37 +960,31 @@ QWidget* MainWindow::buildLineupPage()
         return l;
     };
 
-    // ---------- 出战表木牌内容（独立设置） ----------
-    CardWidget* cMeta = new CardWidget(QStringLiteral("出战表木牌内容（独立设置）"), page);
+    // ---------- 出战表操作 ----------
+    m_btnLpGen = nullptr;
+    m_btnLpOpen = nullptr;
+    CardWidget* cTop = makePageActionCard(page, QStringLiteral("出战表"),
+        QStringLiteral("手动输入选手ID或使用出战表.xlsx名单；右侧预览会自动匹配照片、门派和Logo。"),
+        QStringLiteral("生成出战表"), QStringLiteral("打开输出"), m_btnLpGen, m_btnLpOpen);
     {
-        m_chkLpCustomMeta = new QCheckBox(QStringLiteral("使用独立木牌内容（可直接编辑下面两行；关闭则跟随「内容」页）"));
-        cMeta->body->addWidget(m_chkLpCustomMeta);
-        QHBoxLayout* h1 = row();
-        QLabel* l1 = makeLabel(QStringLiteral("木牌第一行")); l1->setFixedWidth(96);
-        m_edLpMeta1 = makeEdit();
-        h1->addWidget(l1); h1->addWidget(m_edLpMeta1, 1);
-        cMeta->body->addLayout(h1);
-        QHBoxLayout* h2 = row();
-        QLabel* l2 = makeLabel(QStringLiteral("木牌第二行")); l2->setFixedWidth(96);
-        m_edLpMeta2 = makeEdit();
-        QPushButton* btnSync = makeBtn(QStringLiteral("从内容页带入"));
-        h2->addWidget(l2); h2->addWidget(m_edLpMeta2, 1); h2->addWidget(btnSync);
-        cMeta->body->addLayout(h2);
-        cMeta->body->addWidget(makeMuted(QStringLiteral("关闭时自动套用「内容」页的两行木牌文字；打开后可独立填写并保存到 lineup.meta1 / lineup.meta2。")));
-        connect(btnSync, &QPushButton::clicked, this, [this]() {
-            QString a, b, c; composeLines(a, b, c);
-            m_suppressLineup = true;
-            m_edLpMeta1->setText(a); m_edLpMeta2->setText(b);
-            m_suppressLineup = false;
-            if (m_chkLpCustomMeta->isChecked())
-            {
-                m_cfg.lineup.meta1 = a; m_cfg.lineup.meta2 = b;
-                if (m_rbLineup->isChecked()) schedulePreviewForce();
-                scheduleSave();
-            }
-        });
+        QHBoxLayout* hb = row();
+        m_cbLpBase = new QComboBox();
+        m_cbLpBase->addItem(QStringLiteral("无投食二维码底图"));
+        m_cbLpBase->addItem(QStringLiteral("带投食二维码底图"));
+        m_cbLpBase->setMinimumWidth(180);
+        m_chkLpMakeFeed = new QCheckBox(QStringLiteral("同时输出带投食版"));
+        hb->addWidget(makeLabel(QStringLiteral("预览/主输出底图")));
+        hb->addWidget(m_cbLpBase);
+        hb->addSpacing(8);
+        hb->addWidget(m_chkLpMakeFeed);
+        hb->addStretch(1);
+        QPushButton* btnAdvanced = makeBtn(QStringLiteral("木牌内容 / 自动布局…"));
+        btnAdvanced->setFixedHeight(31);
+        hb->addWidget(btnAdvanced);
+        cTop->body->addLayout(hb);
+        connect(btnAdvanced, &QPushButton::clicked, this, [this]() { openAppearanceSettings(4); });
     }
-    v->addWidget(cMeta);
+    v->addWidget(cTop);
 
     // ---------- 出战表选手ID（手动输入，与表格名单分别保存） ----------
     CardWidget* cIds = new CardWidget(QStringLiteral("出战表选手ID（手动输入）"), page);
@@ -975,21 +1025,6 @@ QWidget* MainWindow::buildLineupPage()
         connect(btnClear, &QPushButton::clicked, this, [this]() { clearManualLineupIds(); });
     }
     v->addWidget(cIds);
-    {
-        QHBoxLayout* hb = row();
-        m_cbLpBase = new QComboBox();
-        m_cbLpBase->addItem(QStringLiteral("无投食二维码底图"));
-        m_cbLpBase->addItem(QStringLiteral("带投食二维码底图"));
-        m_cbLpBase->setMinimumWidth(180);
-        m_chkLpMakeFeed = new QCheckBox(QStringLiteral("同时输出带投食版"));
-        hb->addWidget(makeLabel(QStringLiteral("预览/主输出底图")));
-        hb->addWidget(m_cbLpBase);
-        hb->addSpacing(8);
-        hb->addWidget(m_chkLpMakeFeed);
-        hb->addStretch(1);
-        v->addLayout(hb);
-    }
-
     // ---------- 照片调整 ----------
     CardWidget* cPhoto = new CardWidget(QStringLiteral("选手照片与门派 Logo 调整（在右侧预览中操作）"), page);
     {
@@ -1031,21 +1066,6 @@ QWidget* MainWindow::buildLineupPage()
         h3->addStretch(1);
         cPhoto->body->addLayout(h3);
 
-        {
-            QHBoxLayout* hFace = row();
-            m_chkLpAutoFace = new QCheckBox(QStringLiteral("自动统一面部大小"));
-            m_chkLpAutoHeight = new QCheckBox(QStringLiteral("统一脸部高度"));
-            m_chkLpAutoCenter = new QCheckBox(QStringLiteral("人物与ID居中"));
-            hFace->addWidget(m_chkLpAutoFace);
-            hFace->addSpacing(16);
-            hFace->addWidget(m_chkLpAutoHeight);
-            hFace->addSpacing(16);
-            hFace->addWidget(m_chkLpAutoCenter);
-            hFace->addStretch(1);
-            cPhoto->body->addLayout(hFace);
-        }
-        m_chkLpAutoLogo = new QCheckBox(QStringLiteral("自动统一 Logo 大小并避开人脸（缩放在「Logo」页）"));
-        cPhoto->body->addWidget(m_chkLpAutoLogo);
         m_chkLpCropMode = new QCheckBox(QStringLiteral("裁切模式（在选中照片上拖拽选择保留区域）"));
         cPhoto->body->addWidget(m_chkLpCropMode);
         m_lblLpInfo = makeMuted(QStringLiteral("在预览中点击照片，或从上方选择要调整的选手。"), true);
@@ -1053,34 +1073,120 @@ QWidget* MainWindow::buildLineupPage()
         cPhoto->body->addWidget(makeMuted(QStringLiteral(
             "拖动照片：自动吸附木牌上边缘与槽位中线（Alt 暂停）；滚轮缩放照片，Ctrl+滚轮缩放画布，空白处拖动平移。\n"
             "裁切模式：在选中照片上拖拽选择保留区域；照片只在各自槽位内显示，木牌/姓名/logo 在照片上层。\n"
-            "面部大小：所有照片按 faces.json 统一到目标脸宽 72px（78%–200%，开启时缩放锁定）；脸部高度：脸部中心距木牌上边缘 140px，只拉伸脸以下身体补齐底部空白；人物居中：可见人物水平中心对齐 ID 名条（关闭后手动调 X）。\n"
-            "门派 Logo：自动统一可见大小（√面积≈105）并避让人脸；可在「Logo」页整体/单门派缩放。也可直接在预览中点击 Logo 拖动移动、滚轮缩放；手动调整后以手动位置/缩放为准，点「重置Logo」恢复自动布局。\n"
-            "X/Y/缩放/裁切按选手名保存到 lineup.photos，Logo 手动位置/缩放保存到 lineup.logos；关闭对应自动开关后可手动调整照片。")));
+            "在预览中直接点击门派 Logo 可拖动移动、滚轮缩放；手动调整后以手动位置/缩放为准，点「重置Logo」恢复自动布局。\n"
+            "面部大小、脸部高度、人物居中、Logo 自动避让人脸和独立木牌内容等设置，在顶部「样式与布局 → 出战表高级」中调整。\n"
+            "X/Y/缩放/裁切保存到 lineup.photos，Logo 手动位置/缩放保存到 lineup.logos。")));
     }
     v->addWidget(cPhoto);
 
-    // ---------- 生成 ----------
-    {
-        QHBoxLayout* h = row();
-        m_btnLpGen = makeBtn(QStringLiteral("生成出战表"), true);
-        m_btnLpGen->setFixedHeight(36);
-        m_btnLpGen->setMinimumWidth(130);
-        QPushButton* btnOpen = makeBtn(QStringLiteral("打开输出"));
-        m_btnLpOpen = btnOpen;
-        btnOpen->setFixedHeight(32);
-        btnOpen->setMinimumWidth(100);
-        h->addWidget(m_btnLpGen);
-        h->addWidget(btnOpen);
-        h->addStretch(1);
-        v->addLayout(h);
-        connect(btnOpen, &QPushButton::clicked, this, [this]() { openLineupOutDir(); });
-    }
-    v->addWidget(makeMuted(QStringLiteral(
-        "出战名单优先读取出战表.xlsx 中与「内容」页日期相同的行（序号 1–12）；若导入表只有一天名单，则即使日期与「内容」页不同也直接使用该表；表格不存在或多日期均匹配不到时才回退到当日积分表选手顺序。\n"
-        "选手照片优先按表格「选手ID」匹配（照片文件名 = 选手ID + 照片后缀 + 图片扩展名，如 633-彩.png）；找不到时按表格姓名/选手名单中的姓名回退。\n"
-        "门派由程序按选手ID/姓名在选手名单.xlsx 中匹配，再加载门派 Logo；表格「门派」列仅在选手名单中找不到该选手时兜底。底图、照片索引目录、后缀、输出目录与出战表.xlsx 路径统一在顶部「路径设置」中修改。")));
     v->addStretch(1);
     return page;
+}
+
+QWidget* MainWindow::buildLineupAdvancedPage()
+{
+    QWidget* page = new QWidget();
+    QVBoxLayout* v = new QVBoxLayout(page);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(8);
+
+    CardWidget* cMeta = new CardWidget(QStringLiteral("出战表木牌内容（独立设置）"), page);
+    {
+        m_chkLpCustomMeta = new QCheckBox(QStringLiteral("使用独立木牌内容（可直接编辑下面两行；关闭则跟随「个人积分」页）"));
+        cMeta->body->addWidget(m_chkLpCustomMeta);
+        QHBoxLayout* h1 = row();
+        QLabel* l1 = makeLabel(QStringLiteral("木牌第一行")); l1->setFixedWidth(96);
+        m_edLpMeta1 = makeEdit();
+        h1->addWidget(l1); h1->addWidget(m_edLpMeta1, 1);
+        cMeta->body->addLayout(h1);
+        QHBoxLayout* h2 = row();
+        QLabel* l2 = makeLabel(QStringLiteral("木牌第二行")); l2->setFixedWidth(96);
+        m_edLpMeta2 = makeEdit();
+        QPushButton* btnSync = makeBtn(QStringLiteral("从个人积分页带入"));
+        h2->addWidget(l2); h2->addWidget(m_edLpMeta2, 1); h2->addWidget(btnSync);
+        cMeta->body->addLayout(h2);
+        cMeta->body->addWidget(makeMuted(QStringLiteral(
+            "关闭时自动套用「个人积分」页的两行木牌文字；打开后可独立填写并保存到 lineup.meta1 / lineup.meta2。")));
+        connect(btnSync, &QPushButton::clicked, this, [this]() {
+            QString a, b, c; composeLines(a, b, c);
+            m_suppressLineup = true;
+            m_edLpMeta1->setText(a); m_edLpMeta2->setText(b);
+            m_suppressLineup = false;
+            if (m_chkLpCustomMeta->isChecked())
+            {
+                m_cfg.lineup.meta1 = a; m_cfg.lineup.meta2 = b;
+                if (m_rbLineup->isChecked()) schedulePreviewForce();
+                scheduleSave();
+            }
+        });
+    }
+    v->addWidget(cMeta);
+
+    CardWidget* cAuto = new CardWidget(QStringLiteral("自动布局（默认开启）"), page);
+    {
+        QHBoxLayout* hFace = row();
+        m_chkLpAutoFace = new QCheckBox(QStringLiteral("自动统一面部大小"));
+        m_chkLpAutoHeight = new QCheckBox(QStringLiteral("统一脸部高度"));
+        m_chkLpAutoCenter = new QCheckBox(QStringLiteral("人物与ID居中"));
+        hFace->addWidget(m_chkLpAutoFace);
+        hFace->addSpacing(16);
+        hFace->addWidget(m_chkLpAutoHeight);
+        hFace->addSpacing(16);
+        hFace->addWidget(m_chkLpAutoCenter);
+        hFace->addStretch(1);
+        cAuto->body->addLayout(hFace);
+        m_chkLpAutoLogo = new QCheckBox(QStringLiteral("自动统一 Logo 大小并避开人脸（缩放倍数在「门派Logo」页）"));
+        cAuto->body->addWidget(m_chkLpAutoLogo);
+        cAuto->body->addWidget(makeMuted(QStringLiteral(
+            "面部大小：所有照片按 faces.json 统一到目标脸宽 72px（78%–200%）；脸部高度：脸部中心距木牌上边缘 140px，只拉伸脸以下身体补齐底部空白；"
+            "人物居中：可见人物水平中心对齐 ID 名条。\n"
+            "门派 Logo：自动统一可见大小（√面积≈105）并避让人脸；手动拖动过的 Logo 以手动位置/缩放为准。关闭对应开关后可手动调整。"), true));
+    }
+    v->addWidget(cAuto);
+    v->addStretch(1);
+    return page;
+}
+
+void MainWindow::buildSettingsDialog()
+{
+    if (m_settingsDialog) return;
+    m_settingsDialog = new QDialog(this);
+    m_settingsDialog->setWindowTitle(QStringLiteral("样式与布局设置"));
+    m_settingsDialog->setModal(false);
+    m_settingsDialog->resize(900, 720);
+    m_settingsDialog->setMinimumSize(780, 600);
+    QVBoxLayout* v = new QVBoxLayout(m_settingsDialog);
+    v->setContentsMargins(14, 12, 14, 10);
+    v->setSpacing(8);
+    v->addWidget(makeMuted(QStringLiteral(
+        "频次较低的版式与样式设置集中在这里，按类别分页；修改后会实时更新主窗口当前工作区的预览并自动保存。"), true));
+    m_settingsTabs = new QTabWidget(m_settingsDialog);
+    m_settingsTabs->setObjectName(QStringLiteral("settingsTabs"));
+    m_settingsTabs->addTab(wrapPage(buildStylePage()), QStringLiteral("文字样式"));
+    m_settingsTabs->addTab(wrapPage(buildGridPage()), QStringLiteral("表格网格"));
+    m_settingsTabs->addTab(wrapPage(buildLogoPage()), QStringLiteral("门派Logo"));
+    m_settingsTabs->addTab(wrapPage(buildRegionPage()), QStringLiteral("区域布局"));
+    m_settingsTabs->addTab(wrapPage(buildLineupAdvancedPage()), QStringLiteral("出战表高级"));
+    v->addWidget(m_settingsTabs, 1);
+    QHBoxLayout* h = row();
+    h->addWidget(makeMuted(QStringLiteral("提示：主窗口顶部的「路径设置」负责文件与目录；这里负责外观与版式。")), 1);
+    QPushButton* btnClose = makeBtn(QStringLiteral("关闭"));
+    btnClose->setFixedHeight(32);
+    btnClose->setMinimumWidth(92);
+    h->addWidget(btnClose);
+    v->addLayout(h);
+    connect(btnClose, &QPushButton::clicked, m_settingsDialog, &QDialog::hide);
+    m_settingsDialog->hide();
+}
+
+void MainWindow::openAppearanceSettings(int tabIndex)
+{
+    if (!m_settingsDialog) buildSettingsDialog();
+    if (m_settingsTabs && m_settingsTabs->count() > 0)
+        m_settingsTabs->setCurrentIndex(qBound(0, tabIndex, m_settingsTabs->count() - 1));
+    m_settingsDialog->show();
+    m_settingsDialog->raise();
+    m_settingsDialog->activateWindow();
 }
 
 // ============================================================ 加载配置到界面
@@ -1131,20 +1237,28 @@ void MainWindow::loadCfgToUi()
     m_suppressLogo = false;
     loadLogoIndivUi();
 
-    m_rbPersonal->setChecked(true);
     m_chkAutoRefresh->setChecked(m_cfg.view.auto_refresh);
     m_chkShowRegions->setChecked(m_cfg.view.show_regions);
     m_preview->setShowRegions(m_cfg.view.show_regions);
     m_preview->setRegions(m_cfg.regions);
 
-    int tabIdx = m_cfg.view.selected_tab;
+    int tabIdx = m_cfg.view.workspace_mode;
+    if (tabIdx < 0)
+    {
+        // 旧版 6 页签迁移：旧的第 6 个页签（索引 5）是出战表，其余落到个人积分。
+        const int oldTab = m_cfg.view.selected_tab;
+        tabIdx = (oldTab == 5) ? 2 : 0;
+    }
     if (tabIdx < 0 || tabIdx >= m_tabs->count()) tabIdx = 0;
+    syncPreviewModeFromTab(tabIdx);
     m_tabs->setCurrentIndex(tabIdx);
 
     loadStyleToUi();
     loadGeoToUi();
     loadGridToUi();
     loadLineupUi();
+    updateFactionInfoUi();
+    updatePreviewModeLabel();
 }
 
 void MainWindow::loadLogoIndivUi()
@@ -1284,6 +1398,33 @@ void MainWindow::updateLineupMetaUi()
         m_edLpMeta2->setText(b);
     }
     m_suppressLineup = old;
+}
+
+void MainWindow::updateFactionInfoUi()
+{
+    if (!m_lblFactionTitle) return;
+    QString a, b, f;
+    composeLines(a, b, f);
+    m_lblFactionTitle->setText(QStringLiteral("当前标题：") +
+        (f.trimmed().isEmpty() ? QStringLiteral("（尚未填写日期 / 时间等）") : f));
+}
+
+void MainWindow::updatePreviewModeLabel()
+{
+    if (!m_lblPreviewMode) return;
+    QString mode = QStringLiteral("个人积分");
+    if (m_rbFaction->isChecked()) mode = QStringLiteral("门派积分");
+    else if (m_rbLineup->isChecked()) mode = QStringLiteral("出战表");
+    m_lblPreviewMode->setText(QStringLiteral("当前预览 · ") + mode);
+}
+
+void MainWindow::syncPreviewModeFromTab(int tabIndex)
+{
+    if (!m_rbPersonal) return;
+    if (tabIndex == 1) m_rbFaction->setChecked(true);
+    else if (tabIndex == 2) m_rbLineup->setChecked(true);
+    else m_rbPersonal->setChecked(true);
+    updatePreviewModeLabel();
 }
 
 void MainWindow::loadLineupPhotoUi()
@@ -1640,6 +1781,9 @@ void MainWindow::attachEvents()
     connect(m_tabs, &QTabWidget::currentChanged, this, [this](int idx) {
         if (m_loading) return;
         m_cfg.view.selected_tab = idx;
+        m_cfg.view.workspace_mode = idx;
+        syncPreviewModeFromTab(idx);
+        schedulePreviewForce();
         scheduleSave();
     });
 }
@@ -1648,6 +1792,7 @@ void MainWindow::attachEvents()
 void MainWindow::onContentChanged()
 {
     if (!m_cfg.lineup.custom_meta) updateLineupMetaUi();
+    updateFactionInfoUi();
     schedulePreviewForce();
     scheduleSave();
 }
@@ -1673,6 +1818,7 @@ void MainWindow::saveCfgNow()
     try
     {
         m_cfg.view.selected_tab = m_tabs->currentIndex();
+        m_cfg.view.workspace_mode = m_tabs->currentIndex();
         if (m_cbRegions->currentIndex() >= 0)
             m_cfg.view.selected_region = m_geoKeys.value(m_cbRegions->currentIndex());
         m_cfg.view.auto_refresh = m_chkAutoRefresh->isChecked();
@@ -2535,6 +2681,39 @@ void MainWindow::generate()
         if (!missing.isEmpty())
             msg += QStringLiteral("\n\n注意：以下选手未匹配到门派logo：") + missing.join(QStringLiteral("、"));
         QMessageBox::information(this, QStringLiteral("生成完成"), msg);
+    }
+    catch (const ZbError& e)
+    {
+        QMessageBox::warning(this, QStringLiteral("生成失败"), QStringLiteral("生成失败：") + e.message());
+    }
+    catch (const std::exception& e)
+    {
+        QMessageBox::warning(this, QStringLiteral("生成失败"),
+                             QStringLiteral("生成失败：") + QString::fromLocal8Bit(e.what()));
+    }
+}
+
+void MainWindow::generateFaction()
+{
+    try
+    {
+        QString line1, line2, fline;
+        composeLines(line1, line2, fline);
+        QVector<FactionGroup> groups = getGroups();
+        QString tag = dateTag(m_cfg.meta.date);
+        if (tag.isEmpty()) tag = fileDateTag(m_cfg.files.daily);
+        QString dirF = m_cfg.outputs.faction_dir.isEmpty() ? QDir(m_appDir).filePath(QStringLiteral("输出"))
+                                                           : m_cfg.outputs.faction_dir;
+        if (!QDir().mkpath(dirF))
+            throw ZbError(QStringLiteral("无法创建输出目录：") + dirF);
+        QString pathF = QDir(dirF).filePath(tag + QStringLiteral("门派积分.png"));
+        QImage img = Renderer::renderFaction(m_cfg.files.base_faction, groups, fline,
+                                             m_cfg.options.draw_meta, m_cfg.styles, m_cfg.regions, m_cfg.grid);
+        if (!img.save(pathF, "PNG")) throw ZbError(QStringLiteral("保存图片失败：") + pathF);
+        saveCfgNow();
+        setStatus(QStringLiteral("生成完成：%1 门派积分").arg(tag));
+        QMessageBox::information(this, QStringLiteral("门派积分生成完成"),
+                                 QStringLiteral("图片已生成到：\n") + QDir::toNativeSeparators(pathF));
     }
     catch (const ZbError& e)
     {
